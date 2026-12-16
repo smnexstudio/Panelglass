@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.smnexstudio.panelglass.core.model.EngineId
 import com.smnexstudio.panelglass.core.model.ModelSizeHint
+import com.smnexstudio.panelglass.core.model.Settings
 
 /**
  * White card with a 2.5 dp Ink border and 24 dp radius, sitting on an 8 dp-offset Yellow "sticker" shadow.
@@ -89,7 +90,7 @@ fun ApiKeyDialog(
     engine: EngineId,
     hasKey: Boolean,
     currentModel: String,
-    onSave: (key: String?, model: String?, baseUrl: String?) -> Unit,
+    onSave: (key: String?, model: String?, baseUrl: String?, timeoutSec: Int?) -> Unit,
     onRemove: (() -> Unit)?,
     onDismiss: () -> Unit,
     /** (id, display name) pairs for the model dropdown; empty leaves the field as plain text. */
@@ -100,6 +101,8 @@ fun ApiKeyDialog(
     onLoadModels: ((typedKey: String?) -> Unit)? = null,
     /** The server's address, for the "Custom AI" engine; null for every other engine. */
     currentBaseUrl: String = "",
+    /** Custom AI's "Wait for a reply", seconds ([Settings.customTimeoutSec]); handed back on save, null for other engines. */
+    currentTimeoutSec: Int = Settings.DEFAULT_CUSTOM_TIMEOUT_SEC,
 ) {
     var key by remember(engine) { mutableStateOf("") }
     var model by remember(engine) { mutableStateOf(currentModel) }
@@ -108,6 +111,7 @@ fun ApiKeyDialog(
     var provider by remember(engine) { mutableStateOf(startProvider) }
     var baseUrl by remember(engine) { mutableStateOf(if (startProvider.isPreset) startProvider.baseUrl else currentBaseUrl) }
     var menuOpen by remember(engine) { mutableStateOf(false) }
+    var timeoutSec by remember(engine) { mutableStateOf(Settings.customTimeoutOf(currentTimeoutSec)) }
     // (saved host, new host) while the sheet asks whether the saved key may go to the new server.
     var hostPrompt by remember(engine) { mutableStateOf<Pair<String, String>?>(null) }
     val keyFocus = remember { FocusRequester() }
@@ -239,6 +243,8 @@ fun ApiKeyDialog(
                 else stringResource(R.string.key_base_url_note),
                 fontFamily = Jakarta, fontSize = 11.5.sp, lineHeight = 15.sp, color = Tokens.InkFaint,
             )
+            Spacer(Modifier.height(12.dp))
+            WaitForReplyRow(timeoutSec) { timeoutSec = it }
         }
         Spacer(Modifier.height(10.dp))
         Text(
@@ -247,7 +253,10 @@ fun ApiKeyDialog(
         )
         Spacer(Modifier.height(18.dp))
         val save = {
-            onSave(key.trim().ifEmpty { null }, if (engine.hasModel) model.trim() else null, if (wantsBaseUrl) baseUrl.trim() else null); onDismiss()
+            onSave(
+                key.trim().ifEmpty { null }, if (engine.hasModel) model.trim() else null,
+                if (wantsBaseUrl) baseUrl.trim() else null, if (wantsBaseUrl) timeoutSec else null,
+            ); onDismiss()
         }
         val prompt = hostPrompt
         if (prompt != null) {
@@ -280,6 +289,54 @@ fun ApiKeyDialog(
                 })
             }
         }
+    }
+}
+
+/** "50 s", "2 min": a [Settings.CUSTOM_TIMEOUTS] choice as the user reads it. */
+@Composable
+fun waitLabel(seconds: Int): String =
+    if (seconds < 60) stringResource(R.string.key_wait_seconds, seconds) else stringResource(R.string.key_wait_minutes, seconds / 60)
+
+/**
+ * Custom AI's "Wait for a reply" (issue #37): how long one call may run, from [Settings.CUSTOM_TIMEOUTS]. A slow model on
+ * the user's own computer needs minutes for a long reply. The picked one is Ink, as the editor's option groups.
+ */
+@Composable
+private fun WaitForReplyRow(selected: Int, onPick: (Int) -> Unit) {
+    val box = RoundedCornerShape(14.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(box).background(Tokens.YellowTint).border(1.dp, Tokens.YellowDeep, box).padding(12.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.key_wait_reply), fontFamily = Jakarta, fontWeight = FontWeight.W700, fontSize = 13.sp,
+                color = Tokens.Ink, modifier = Modifier.weight(1f),
+            )
+            Text(waitLabel(selected), fontFamily = Jakarta, fontWeight = FontWeight.W700, fontSize = 12.sp, color = Tokens.InkSoft)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (seconds in Settings.CUSTOM_TIMEOUTS) {
+                val on = seconds == selected
+                val shape = RoundedCornerShape(12.dp)
+                Box(
+                    Modifier.weight(1f).heightIn(min = 44.dp).clip(shape)
+                        .background(if (on) Tokens.Ink else Tokens.Card)
+                        .border(1.dp, if (on) Tokens.Ink else Tokens.Border, shape)
+                        .selectable(selected = on, role = Role.RadioButton, onClick = { onPick(seconds) }),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        waitLabel(seconds), fontFamily = Jakarta, fontWeight = FontWeight.W700, fontSize = 13.sp,
+                        color = if (on) Tokens.Card else Tokens.Ink, maxLines = 1,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            stringResource(R.string.key_wait_reply_note), fontFamily = Jakarta, fontSize = 11.5.sp, lineHeight = 15.sp, color = Tokens.InkSoft,
+        )
     }
 }
 

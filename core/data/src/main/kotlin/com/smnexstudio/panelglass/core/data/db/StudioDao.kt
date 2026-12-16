@@ -151,6 +151,9 @@ interface StudioDao {
     @Query("SELECT * FROM studio_bubble WHERE pageId = :pageId ORDER BY `order`, id")
     suspend fun bubbles(pageId: Long): List<Bubble>
 
+    @Query("SELECT * FROM studio_bubble WHERE id = :id")
+    suspend fun bubble(id: Long): Bubble?
+
     @Insert suspend fun insertBubbles(bubbles: List<Bubble>): List<Long>
     @Update suspend fun updateBubble(bubble: Bubble)
     @Delete suspend fun deleteBubble(bubble: Bubble)

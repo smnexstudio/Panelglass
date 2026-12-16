@@ -19,8 +19,8 @@ import org.robolectric.annotation.Config
 /**
  * The database exactly as the app opens it ([DataModule.db]) when the file on the phone has no migration path: a
  * version from before 3 (no Migration was written for it) or a newer one (an older APK installed over a newer build).
- * Either is rebuilt empty at version [CURRENT] rather than crashing the launch. Versions 3 and 4 migrate
- * ([Migration3To4Test], [Migration4To5Test]).
+ * Either is rebuilt empty at version [CURRENT] rather than crashing the launch. Versions 3, 4 and 5 migrate
+ * ([Migration3To4Test], [Migration4To5Test], [Migration5To6Test]).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -63,5 +63,5 @@ class UnmigratedVersionsTest {
 
     @Test fun aNewerDatabaseFromALaterBuildIsRebuiltOnDowngrade() = check(version = CURRENT + 1)
 
-    private companion object { const val CURRENT = 5 }
+    private companion object { const val CURRENT = 6 }
 }

@@ -51,7 +51,7 @@ class ReviewPanelsTest {
     @get:Rule val compose = createComposeRule()
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val events = mutableListOf<String>()
-    private val choices = FontChoices(favourites = emptyList(), userFontsKey = null, onFavourite = {}, onManage = {})
+    private val choices = FontChoices(favourites = emptyList(), userFontsKey = null, onFavourite = {}, onAdd = { com.smnexstudio.panelglass.core.model.FontImportResult(emptyList(), emptyList()) })
 
     private fun s(id: Int, vararg args: Any) = context.getString(id, *args)
     private fun p(id: Int, n: Int) = context.resources.getQuantityString(id, n, n)

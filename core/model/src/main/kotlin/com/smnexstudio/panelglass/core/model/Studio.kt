@@ -36,7 +36,26 @@ data class Manga(
     /** Persisted SAF tree URI the chapters are exported to; null until the first export. */
     val exportTreeUri: String? = null,
     val createdAt: Long = 0,
+    /** The lettering font of every page that sets none ([FontChain]); null = the target language's default. */
+    val fontId: String? = null,
 )
+
+/**
+ * Which font a bubble is lettered in: its own, else its page's, else its manga's, else (null) the target language's
+ * default. A bubble or page with none follows the next level, so changing the manga or page font restyles everything
+ * that follows it, and a font picked for one bubble overrides both. Sound effects keep their own ([SfxEdit.style]).
+ */
+object FontChain {
+    fun resolve(bubble: String?, page: String?, manga: String?): String? = bubble ?: page ?: manga
+
+    /** [bubbles] with the inherited font written into each style that has none, for drawing only (never saved). */
+    fun inherit(bubbles: List<Bubble>, page: String?, manga: String?): List<Bubble> {
+        val inherited = page ?: manga ?: return bubbles
+        return bubbles.map { b ->
+            if (b.style.fontId != null || b.kind == RegionKind.SFX) b else b.copy(style = b.style.copy(fontId = inherited))
+        }
+    }
+}
 
 @Serializable
 @Entity(
@@ -107,6 +126,8 @@ data class StudioPage(
     val stages: Set<StudioStage> = emptySet(),
     /** Why the last stage run failed on this page, shown on its tile; null when it did not. */
     val failed: String? = null,
+    /** The lettering font of every bubble on this page that sets none; null = the manga's ([FontChain]). */
+    val fontId: String? = null,
 ) {
     val reviewed: Boolean get() = StudioStage.REVIEWED in stages
     /** Directory of this page's files, relative to the Studio root. */
@@ -146,6 +167,11 @@ data class BubbleStyle(
      * shorter edge either side). Fill, lettering clip and border all follow the rounded shape.
      */
     val cornerRoundness: Float = 0f,
+    /**
+     * The lettering's turn in degrees, −180…180, clockwise (issue #35). It turns about the text box's centre and is
+     * fitted so the turned text still lies inside the box; fill, border and cleaning keep the bubble's shape.
+     */
+    val rotationDeg: Float = 0f,
 )
 
 /** A Studio effect: left as drawn, or erased and redrawn ([SfxMode]); a saved GLOSS reads back as [REPLACE]. */

@@ -39,6 +39,8 @@ data class Settings(
     val autoUpdateCheck: Boolean = true,
     /** A Studio run on an on-device model waits for the charger (Settings › Models); the reader is not affected. */
     val studioOnlyWhileCharging: Boolean = false,
+    /** A Studio run on an on-device model waits while the phone reports severe heat; off lets it carry on (issue #38). */
+    val studioPauseWhenHot: Boolean = true,
     /**
      * Where a Studio manga with no folder of its own is exported (Settings › Studio): a persisted SAF tree URI, or
      * null for `Download/Panelglass`.
@@ -48,7 +50,16 @@ data class Settings(
     val downloadWifiOnly: Boolean = true,
     /** Server address for Custom AI; not a secret. */
     val customBaseUrl: String = "",
+    /**
+     * How long one Custom AI call may take, in seconds (the key sheet's "Wait for a reply", one of
+     * [CUSTOM_TIMEOUTS]): the reader's watchdog and the HTTP read timeout both follow it. A slow model on the user's
+     * own computer needs minutes for a long reply (issue #37).
+     */
+    val customTimeoutSec: Int = DEFAULT_CUSTOM_TIMEOUT_SEC,
 ) {
+    /** [customTimeoutSec] in milliseconds. */
+    val customTimeoutMs: Long get() = customTimeoutSec * 1000L
+
     /**
      * The model to call for [id]: the user's choice, else the provider's default; blank when neither exists. A
      * stored id the provider has since retired (an old default a user saved as-is) resolves to the current default
@@ -62,6 +73,14 @@ data class Settings(
     companion object {
         /** Former defaults the providers now refuse ("no longer available to new users"). */
         val RETIRED_MODELS = setOf("gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.0-flash-lite")
+
+        /** The reader's watchdog for every engine, so Custom AI's default changes nothing. */
+        const val DEFAULT_CUSTOM_TIMEOUT_SEC = 50
+        /** The choices the key sheet offers: 50 s, 2, 5 and 10 minutes. No "never": a hung server would stall the reader. */
+        val CUSTOM_TIMEOUTS = listOf(DEFAULT_CUSTOM_TIMEOUT_SEC, 120, 300, 600)
+
+        /** A stored value read back: one of [CUSTOM_TIMEOUTS], else the default. */
+        fun customTimeoutOf(stored: Int?): Int = stored?.takeIf { it in CUSTOM_TIMEOUTS } ?: DEFAULT_CUSTOM_TIMEOUT_SEC
     }
 
     /** Resolves per-site overrides onto the global defaults. */
@@ -75,5 +94,6 @@ data class Settings(
         patchQuality = patchQuality,
         contextMode = contextMode,
         notes = translationNotes,
+        customTimeoutMs = customTimeoutMs,
     )
 }

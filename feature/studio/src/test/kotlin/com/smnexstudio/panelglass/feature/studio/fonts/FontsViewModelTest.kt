@@ -6,7 +6,10 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.smnexstudio.panelglass.core.data.db.PanelglassDb
 import com.smnexstudio.panelglass.core.data.repo.UserFontRepository
+import com.smnexstudio.panelglass.core.model.FontImportResult
+import com.smnexstudio.panelglass.core.model.FontRefusal
 import com.smnexstudio.panelglass.core.model.FontRole
+import com.smnexstudio.panelglass.core.render.StudioFonts
 import com.smnexstudio.panelglass.feature.studio.TestViewModels
 import com.smnexstudio.panelglass.feature.studio.importer.StudioImporterTest.PickedFiles
 import kotlinx.coroutines.Dispatchers
@@ -91,6 +94,9 @@ class FontsViewModelTest {
         val font = result.added.single()
         assertEquals("Comic Neue", font.family)
         assertTrue("it draws Latin", "latin" in font.scripts)
+        // The phone's fallback fonts draw Arabic and kana for it; they are not the font's own (issue #39).
+        assertFalse("it has no Arabic of its own", "arabic" in font.scripts)
+        assertFalse("it has no kana of its own", "ja" in font.scripts)
         assertTrue(font.files.values.all { File(store.dir, it).isFile })
         assertEquals(listOf(font.id), withTimeout(5_000) { vm.fonts.first { it.isNotEmpty() } }.map { it.id })
     }
@@ -133,6 +139,16 @@ class FontsViewModelTest {
         withTimeout(5_000) { vm.fonts.first { it.isEmpty() } }
         // Windows cannot delete a file the process has loaded as a font (the store loads each to probe it); Android can.
         if (!System.getProperty("os.name").orEmpty().startsWith("Windows")) assertTrue(store.dir.listFiles().orEmpty().isEmpty())
+    }
+
+    /** A font added before the probe ignored fallback glyphs claimed every script; the store's start corrects it. */
+    @Test fun scriptsSavedByTheOldProbeAreCorrected() = runBlocking<Unit> {
+        val vm = models.keep(FontsViewModel(store))
+        val font = imported(vm, serve("ComicNeue-Bold.ttf", bundled("ComicNeue-Bold.ttf"))).added.single()
+        UserFontRepository(db).save(font.copy(scripts = StudioFonts.SCRIPTS.toSet()))
+        store.reprobe()
+        assertEquals(font.scripts, UserFontRepository(db).all().single().scripts)
+        assertFalse("arabic" in font.scripts)
     }
 
     /** A blank name keeps the old one. */

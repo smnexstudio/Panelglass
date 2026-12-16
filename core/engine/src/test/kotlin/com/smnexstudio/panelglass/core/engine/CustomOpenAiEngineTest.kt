@@ -1,5 +1,6 @@
 package com.smnexstudio.panelglass.core.engine
 
+import com.smnexstudio.panelglass.core.engine.http.HttpEngineSupport
 import com.smnexstudio.panelglass.core.engine.llm.CustomOpenAiEngine
 import com.smnexstudio.panelglass.core.model.EngineException
 import com.smnexstudio.panelglass.core.model.EngineFailure
@@ -62,6 +63,40 @@ class CustomOpenAiEngineTest {
         val body = Json.parseToJsonElement(sent.body.readUtf8()).jsonObject
         assertEquals("my-model", body["model"]!!.jsonPrimitive.content)
         assertEquals("system", body["messages"]!!.jsonArray[0].jsonObject["role"]!!.jsonPrimitive.content)
+    }
+
+    /**
+     * Issue #37: a server at home writes a long reply for longer than the shared client's read timeout and sends nothing
+     * meanwhile. The call waits as long as "Wait for a reply" says, not the shared client's timeout.
+     */
+    @Test
+    fun aSlowServerIsWaitedForAsLongAsWaitForAReplySays() = runBlocking {
+        keys.set(EngineId.CUSTOM, "sk-custom")
+        server.enqueue(MockResponse().setBody(ok).setHeadersDelay(600, java.util.concurrent.TimeUnit.MILLISECONDS))
+        settings.setCustomBaseUrl(server.url("/v1").toString())
+        settings.setModel(EngineId.CUSTOM, "my-model")
+        settings.setCustomTimeoutSec(120)
+        val impatient = HttpEngineSupport(
+            okhttp3.OkHttpClient.Builder().readTimeout(200, java.util.concurrent.TimeUnit.MILLISECONDS).build(),
+            Json { ignoreUnknownKeys = true; isLenient = true }, httpsOnly = false,
+        )
+        val engine = CustomOpenAiEngine(impatient, keys, settings).apply { allowHttpForTests = true }
+
+        assertEquals(listOf("Hello", "Thanks"), engine.translate(req).sortedBy { it.i }.map { it.text })
+    }
+
+    @Test
+    fun aLongerReadTimeoutKeepsEveryOtherRule() {
+        val base = HttpEngineSupport(
+            okhttp3.OkHttpClient.Builder().readTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build(), Json, httpsOnly = true,
+        )
+        assertTrue(base.withReadTimeout(30_000) === base, "a shorter wait never shortens the client")
+        val slow = base.withReadTimeout(600_000)
+        assertEquals(600_000, slow.okHttp.readTimeoutMillis)
+        assertFalse(slow.okHttp.followRedirects)
+        assertEquals(base.okHttp.networkInterceptors.size, slow.okHttp.networkInterceptors.size, "HTTPS only, once")
+        assertEquals(base.okHttp.interceptors.size, slow.okHttp.interceptors.size, "reply cap, once")
+        assertTrue(base.withReadTimeout(600_000) === slow, "built once per value")
     }
 
     @Test

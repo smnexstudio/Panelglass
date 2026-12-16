@@ -136,7 +136,7 @@ internal class SettingsSheets {
  *
  * @param openKeyFor an `EngineId` name whose key dialog opens on arrival (the reader hands off here); the Engine page
  *   opens with it.
- * @param onManageFonts the Studio's My fonts screen, where the user adds their own (the font picker's Add).
+ * @param onManageFonts the Studio's My fonts screen (Settings › Studio's fonts row); the font picker adds fonts in place.
  */
 @Composable
 fun SettingsScreen(openKeyFor: String? = null, onManageFonts: () -> Unit = {}, vm: SettingsViewModel = hiltViewModel()) {
@@ -174,12 +174,12 @@ fun SettingsScreen(openKeyFor: String? = null, onManageFonts: () -> Unit = {}, v
             SettingsPageContent(page, vm, sheets, onBack = { page = page.parent }, onOpen = { page = it }, onManageFonts = onManageFonts)
         }
     }
-    SettingsSheetsHost(vm, sheets, onManageFonts)
+    SettingsSheetsHost(vm, sheets)
 }
 
 /** The sheets and dialogs [SettingsSheets] asks for. */
 @Composable
-private fun SettingsSheetsHost(vm: SettingsViewModel, sheets: SettingsSheets, onManageFonts: () -> Unit) {
+private fun SettingsSheetsHost(vm: SettingsViewModel, sheets: SettingsSheets) {
     val s by vm.settings.collectAsStateWithLifecycle()
     val keys by vm.keys.collectAsStateWithLifecycle()
     val packs by vm.packState.collectAsStateWithLifecycle()
@@ -190,10 +190,7 @@ private fun SettingsSheetsHost(vm: SettingsViewModel, sheets: SettingsSheets, on
 
     if (sheets.font) FontBrowserSheet(
         s.readerFontId, s.defaultTargetLang, FontRole.DIALOGUE,
-        FontChoices(
-            favourites = favourites, userFontsKey = null, onFavourite = vm::toggleFontFavourite,
-            onManage = { sheets.font = false; onManageFonts() },
-        ),
+        FontChoices(favourites = favourites, userFontsKey = null, onFavourite = vm::toggleFontFavourite, onAdd = vm::importFonts),
         onFont = vm::setReaderFont, onDismiss = { sheets.font = false },
     )
     sheets.deleting?.let { m ->
@@ -221,7 +218,7 @@ private fun SettingsSheetsHost(vm: SettingsViewModel, sheets: SettingsSheets, on
             engine = engine,
             hasKey = engine in keys,
             currentModel = s.modelFor(engine),
-            onSave = { key, model, baseUrl -> vm.saveEngineConfig(engine, key, model, baseUrl) },
+            onSave = { key, model, baseUrl, timeoutSec -> vm.saveEngineConfig(engine, key, model, baseUrl, timeoutSec) },
             onRemove = if (engine in keys) ({ vm.removeKey(engine) }) else null,
             onDismiss = { sheets.keyFor = null; vm.clearNeedsKey() },
             modelChoices = choices.models,
@@ -229,6 +226,7 @@ private fun SettingsSheetsHost(vm: SettingsViewModel, sheets: SettingsSheets, on
             modelsError = choices.error,
             onLoadModels = if (engine == EngineId.GEMINI) ({ typed -> vm.loadModels(engine, typed) }) else null,
             currentBaseUrl = s.customBaseUrl,
+            currentTimeoutSec = s.customTimeoutSec,
         )
     }
 }

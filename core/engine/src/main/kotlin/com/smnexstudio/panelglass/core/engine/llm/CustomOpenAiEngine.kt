@@ -79,14 +79,16 @@ class CustomOpenAiEngine @Inject constructor(
             "Authorization" to "Bearer $apiKey",
             "Content-Type" to "application/json",
         )
+        // "Wait for a reply": the server sends nothing until its whole reply is written, so the read timeout follows it.
+        val http = support.withReadTimeout(s.customTimeoutMs)
         val reply = try {
-            support.post(id, url, headers, body(model, system, turns, maxOutputTokens, withTemperature = true))
+            http.post(id, url, headers, body(model, system, turns, maxOutputTokens, withTemperature = true))
         } catch (e: EngineException) {
             // A 400 that names the request (not the key) is the server refusing a field of ours: send it once more
             // without `temperature`, the one optional field some compatible servers refuse.
             val refused = e.failure as? EngineFailure.Unavailable
             if (refused == null || !refused.reason.startsWith("HTTP 400")) throw e
-            support.post(id, url, headers, body(model, system, turns, maxOutputTokens, withTemperature = false))
+            http.post(id, url, headers, body(model, system, turns, maxOutputTokens, withTemperature = false))
         }
         return contentOf(reply) ?: throw EngineException(EngineFailure.Malformed(id))
     }

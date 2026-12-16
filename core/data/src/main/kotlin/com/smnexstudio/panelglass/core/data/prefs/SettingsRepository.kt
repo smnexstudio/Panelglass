@@ -65,10 +65,13 @@ class SettingsRepository @Inject constructor(
         val updateCheckedAt = longPreferencesKey("updateCheckedAt")
         val autoUpdateCheck = booleanPreferencesKey("autoUpdateCheck")
         val studioOnlyWhileCharging = booleanPreferencesKey("studioOnlyWhileCharging")
+        val studioPauseWhenHot = booleanPreferencesKey("studioPauseWhenHot")
         val studioExportFolder = stringPreferencesKey("studioExportFolder")
         val studioRunChapter = longPreferencesKey("studioRunChapter")
         /** The user's own OpenAI-compatible server for the "Custom AI" engine; an address, not a secret. */
         val customBaseUrl = stringPreferencesKey("customBaseUrl")
+        /** Seconds one Custom AI call may take ([Settings.customTimeoutSec]). */
+        val customTimeout = intPreferencesKey("customTimeoutSec")
         /** The language pairs last set in Settings, newest first (`JA>EN KO>EN`). */
         val recentPairs = stringPreferencesKey("recentPairs")
         /** When From or To was last changed alone ([setSource] / [setTarget]). */
@@ -101,9 +104,11 @@ class SettingsRepository @Inject constructor(
             translationNotes = p[K.translationNotes] ?: d.translationNotes,
             autoUpdateCheck = p[K.autoUpdateCheck] ?: d.autoUpdateCheck,
             studioOnlyWhileCharging = p[K.studioOnlyWhileCharging] ?: d.studioOnlyWhileCharging,
+            studioPauseWhenHot = p[K.studioPauseWhenHot] ?: d.studioPauseWhenHot,
             studioExportFolder = p[K.studioExportFolder]?.takeIf { it.isNotBlank() },
             downloadWifiOnly = p[K.downloadWifiOnly] ?: d.downloadWifiOnly,
             customBaseUrl = p[K.customBaseUrl] ?: d.customBaseUrl,
+            customTimeoutSec = Settings.customTimeoutOf(p[K.customTimeout]),
         )
     }
 
@@ -198,6 +203,7 @@ class SettingsRepository @Inject constructor(
     suspend fun setStudioExportQuality(name: String) { dataStore.edit { it[K.studioExportQuality] = name } }
 
     suspend fun setStudioOnlyWhileCharging(v: Boolean) { dataStore.edit { it[K.studioOnlyWhileCharging] = v } }
+    suspend fun setStudioPauseWhenHot(v: Boolean) { dataStore.edit { it[K.studioPauseWhenHot] = v } }
 
     /** The Studio's default export folder (a persisted tree URI); null goes back to `Download/Panelglass`. */
     suspend fun setStudioExportFolder(uri: String?) {
@@ -276,6 +282,11 @@ class SettingsRepository @Inject constructor(
      */
     suspend fun setCustomBaseUrl(v: String) {
         dataStore.edit { p -> v.trim().let { if (it.isEmpty()) p.remove(K.customBaseUrl) else p[K.customBaseUrl] = it } }
+    }
+
+    /** How long one Custom AI call may take; a value outside [Settings.CUSTOM_TIMEOUTS] reads back as the default. */
+    suspend fun setCustomTimeoutSec(v: Int) {
+        dataStore.edit { it[K.customTimeout] = Settings.customTimeoutOf(v) }
     }
 
     private inline fun <reified T : Enum<T>> enumOrNull(name: String): T? =

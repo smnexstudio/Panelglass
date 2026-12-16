@@ -62,6 +62,18 @@ class SettingsRepositoryTest {
         assertEquals(SfxMode.SKIP, repo.current().sfxMode)
     }
 
+    /** Custom AI's "Wait for a reply" (issue #37): only the offered choices are kept; anything else reads as 50 s. */
+    @Test fun theCustomTimeoutKeepsOnlyTheOfferedChoices() = runBlocking {
+        assertEquals(50, repo.current().customTimeoutSec)
+        repo.setCustomTimeoutSec(300)
+        assertEquals(300, repo.current().customTimeoutSec)
+        assertEquals(300_000L, repo.current().resolve(null).customTimeoutMs)
+        repo.setCustomTimeoutSec(7)
+        assertEquals(50, repo.current().customTimeoutSec)
+        store.edit { it[androidx.datastore.preferences.core.intPreferencesKey("customTimeoutSec")] = 99_999 }
+        assertEquals(50, repo.current().customTimeoutSec)
+    }
+
     /** A Gemini model the provider now refuses (an old default saved as-is) resolves to the current default. */
     @Test fun aRetiredModelResolvesToTheProvidersDefault() = runBlocking {
         for (gone in Settings.RETIRED_MODELS) {
@@ -120,6 +132,9 @@ class SettingsRepositoryTest {
         assertFalse(repo.current().studioOnlyWhileCharging)
         repo.setStudioOnlyWhileCharging(true)
         assertTrue(repo.current().studioOnlyWhileCharging)
+        assertTrue(repo.current().studioPauseWhenHot, "the heat pause is on until switched off")
+        repo.setStudioPauseWhenHot(false)
+        assertFalse(repo.current().studioPauseWhenHot)
         assertNull(repo.studioRunChapter())
         repo.setStudioRunChapter(42L)
         assertEquals(42L, repo.studioRunChapter())

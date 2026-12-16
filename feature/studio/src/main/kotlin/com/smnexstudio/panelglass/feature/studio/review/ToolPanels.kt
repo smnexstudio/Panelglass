@@ -6,6 +6,7 @@ import com.smnexstudio.panelglass.core.ui.fonts.fontBrowserInSheet
 import com.smnexstudio.panelglass.core.ui.fonts.FontBrowser
 import com.smnexstudio.panelglass.core.ui.fonts.FontField
 import com.smnexstudio.panelglass.core.ui.fonts.FontChoices
+import com.smnexstudio.panelglass.core.ui.fonts.FollowedFont
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -49,6 +50,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -100,6 +105,17 @@ internal fun ToolPanel(title: String, onDone: () -> Unit, content: @Composable C
     }
 }
 
+/** Whose font the font browser is choosing: the bubble's own, its page's, or its manga's. */
+internal enum class FontLevel { BUBBLE, PAGE, MANGA }
+
+/**
+ * The page's and the manga's lettering font (null = none set there) and how to change them: a bubble with no font of
+ * its own follows the page's, a page with none the manga's (FontChain).
+ */
+internal class InheritedFonts(
+    val page: String?, val manga: String?, val onPage: (String?) -> Unit, val onManga: (String?) -> Unit,
+)
+
 /**
  * Text style for the selected bubble (design canvas, step 6): font, size (Auto or 8–120 px) with bold / italic /
  * capitals, colour, outline and its colour, and whether the changes go to this bubble or every bubble on the page.
@@ -107,21 +123,45 @@ internal fun ToolPanel(title: String, onDone: () -> Unit, content: @Composable C
 @Composable
 internal fun TextStylePanel(
     style: BubbleStyle, tgt: Lang, choices: FontChoices, onStyle: (BubbleStyle) -> Unit, onApplyAll: (BubbleStyle) -> Unit,
-    role: FontRole = FontRole.DIALOGUE, pageColours: List<Int> = emptyList(),
+    role: FontRole = FontRole.DIALOGUE, pageColours: List<Int> = emptyList(), inherited: InheritedFonts? = null,
 ) {
     // The font browser takes the panel's place on a wide screen and opens as a sheet on a phone; either way every font
-    // tapped there shows on the page at once.
-    var browsing by rememberSaveable { mutableStateOf(false) }
+    // tapped there shows on the page at once. It is opened for the bubble's own font, the page's or the manga's.
+    var browsing by rememberSaveable { mutableStateOf<FontLevel?>(null) }
     var everyBubble by rememberSaveable { mutableStateOf(false) }
     val change: (BubbleStyle) -> Unit = { s -> onStyle(s); if (everyBubble) onApplyAll(s) }
     val inSheet = fontBrowserInSheet()
-    if (browsing && !inSheet) {
-        FontBrowser(style.fontId, tgt, role, choices, onFont = { change(style.copy(fontId = it)) }, onBack = { browsing = false })
-        return
+    // What an empty choice follows at each level (FontChain): bubble → page → manga → the language's default.
+    val mangaFollow = inherited?.manga?.let { FollowedFont(stringResource(UiR.string.studio_font_manga), it) }
+    val pageFollow = inherited?.page?.let { FollowedFont(stringResource(UiR.string.studio_font_page), it) } ?: mangaFollow
+    browsing?.let { level ->
+        val current = when (level) { FontLevel.BUBBLE -> style.fontId; FontLevel.PAGE -> inherited?.page; FontLevel.MANGA -> inherited?.manga }
+        val follows = when (level) { FontLevel.BUBBLE -> pageFollow; FontLevel.PAGE -> mangaFollow; FontLevel.MANGA -> null }
+        val pick: (String?) -> Unit = { id ->
+            when (level) {
+                FontLevel.BUBBLE -> change(style.copy(fontId = id))
+                FontLevel.PAGE -> inherited?.onPage?.invoke(id)
+                FontLevel.MANGA -> inherited?.onManga?.invoke(id)
+            }
+        }
+        if (!inSheet) {
+            FontBrowser(current, tgt, role, choices, onFont = pick, onBack = { browsing = null }, follows = follows)
+            return
+        }
+        FontBrowserSheet(current, tgt, role, choices, onFont = pick, onDismiss = { browsing = null }, follows = follows)
     }
-    if (browsing) FontBrowserSheet(style.fontId, tgt, role, choices, onFont = { change(style.copy(fontId = it)) }, onDismiss = { browsing = false })
     PanelLabel(stringResource(UiR.string.studio_font))
-    FontField(style.fontId, tgt, role, onClick = { browsing = true })
+    FontField(style.fontId, tgt, role, follows = pageFollow, onClick = { browsing = FontLevel.BUBBLE })
+    if (inherited != null) {
+        PanelLabel(stringResource(UiR.string.studio_font_page))
+        FontField(inherited.page, tgt, role, follows = mangaFollow, onClick = { browsing = FontLevel.PAGE })
+        PanelLabel(stringResource(UiR.string.studio_font_manga))
+        FontField(inherited.manga, tgt, role, onClick = { browsing = FontLevel.MANGA })
+        Text(
+            stringResource(UiR.string.studio_font_levels_note), style = MaterialTheme.typography.bodySmall, color = Tokens.InkSoft,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+    }
     Row(verticalAlignment = Alignment.Bottom) {
         Box(Modifier.weight(1f)) {
             ValueSlider(
@@ -163,6 +203,23 @@ internal fun TextStylePanel(
         stringResource(UiR.string.studio_outline_color), style.outlineColor, TEXT_COLOURS, auto = true, withAlpha = false,
         onColor = { change(style.copy(outlineColor = it)) }, recent = pageColours,
     )
+    // Issue #35: the lettering turns inside its bubble (also by the handle above the bubble on the page). 0° resets it.
+    val turned = style.rotationDeg.roundToInt() != 0
+    val reset = stringResource(UiR.string.studio_rotation_reset)
+    ValueSlider(
+        stringResource(UiR.string.studio_sfx_rotation), "${style.rotationDeg.roundToInt()}°", style.rotationDeg, -180f..180f,
+        onChange = { change(style.copy(rotationDeg = com.smnexstudio.panelglass.core.render.RotatedFit.snap(it))) },
+        trailing = {
+            Text(
+                "0°", fontFamily = Jakarta, fontWeight = FontWeight.W700, fontSize = 12.sp,
+                color = if (turned) Tokens.Ink else Tokens.Card,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (turned) Tokens.Ink.copy(alpha = 0.06f) else Tokens.Ink)
+                    .semantics { contentDescription = reset; this.role = Role.Button }
+                    .clickable { change(style.copy(rotationDeg = 0f)) }.padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        },
+    )
+    Text(stringResource(UiR.string.studio_rotation_note), fontFamily = Jakarta, fontSize = 11.sp, lineHeight = 14.sp, color = Tokens.InkSoft)
     ApplyTo(everyBubble) { every -> everyBubble = every; if (every) onApplyAll(style) }
     Spacer(Modifier.height(8.dp))
 }

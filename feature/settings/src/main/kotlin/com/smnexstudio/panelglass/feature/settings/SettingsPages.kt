@@ -34,7 +34,6 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.outlined.BatterySaver
-import androidx.compose.material.icons.outlined.Thermostat
 import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -278,6 +277,7 @@ private fun CloudDetails(e: EngineId, s: com.smnexstudio.panelglass.core.model.S
         if (e == EngineId.CUSTOM) DetailLine(stringResource(UiR.string.key_base_url), s.customBaseUrl.ifBlank { notSet })
         if (e.hasModel) DetailLine(stringResource(UiR.string.key_model), s.modelFor(e).ifBlank { notSet })
         DetailLine(stringResource(UiR.string.set_api_key), stringResource(if (hasKey) UiR.string.set_key_saved else UiR.string.set_key_missing))
+        if (e == EngineId.CUSTOM) DetailLine(stringResource(UiR.string.key_wait_reply), com.smnexstudio.panelglass.core.ui.waitLabel(s.customTimeoutSec))
         if (e == EngineId.CUSTOM) Text(
             stringResource(UiR.string.set_engine_custom_note), style = MaterialTheme.typography.bodySmall, color = Tokens.InkSoft,
             modifier = Modifier.padding(top = 8.dp),
@@ -591,19 +591,35 @@ private fun ReaderPage(vm: SettingsViewModel, sheets: SettingsSheets, onBack: ((
 private fun StudioPage(vm: SettingsViewModel, onBack: (() -> Unit)?, onManageFonts: () -> Unit) {
     val s by vm.settings.collectAsStateWithLifecycle()
     SettingsPageFrame(pageTitle(SettingsPage.STUDIO), onBack) {
+        // What the run gate does (feature:studio RunRules): the two switches hold only on-device runs; the rules below
+        // them apply by themselves, each to the engines its tag names.
         SectionLabel(stringResource(UiR.string.set_studio_background))
+        Text(
+            stringResource(UiR.string.set_studio_background_intro), style = MaterialTheme.typography.bodySmall, color = Tokens.InkSoft,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
+        )
         TokenCard(Modifier.padding(horizontal = 16.dp)) {
+            CardHeading(stringResource(UiR.string.set_studio_on_device))
             ToggleCardRow(
                 stringResource(UiR.string.studio_only_charging), s.studioOnlyWhileCharging,
                 secondary = stringResource(UiR.string.studio_only_charging_note),
             ) { vm.setStudioOnlyWhileCharging(it) }
             CardDivider()
-            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(stringResource(UiR.string.set_studio_waits), fontWeight = FontWeight.W700, fontSize = 13.sp, color = Tokens.Ink)
-                WaitRule(Icons.Outlined.Thermostat, stringResource(UiR.string.set_wait_hot))
-                WaitRule(Icons.Outlined.BatterySaver, stringResource(UiR.string.set_wait_battery))
-                WaitRule(Icons.Outlined.WifiOff, stringResource(UiR.string.set_wait_network))
-                WaitRule(Icons.AutoMirrored.Outlined.MenuBook, stringResource(UiR.string.set_wait_reader))
+            ToggleCardRow(
+                stringResource(UiR.string.studio_pause_hot), s.studioPauseWhenHot,
+                secondary = stringResource(UiR.string.studio_pause_hot_note),
+            ) { vm.setStudioPauseWhenHot(it) }
+        }
+        Spacer(Modifier.height(12.dp))
+        TokenCard(Modifier.padding(horizontal = 16.dp)) {
+            CardHeading(stringResource(UiR.string.set_studio_waits))
+            Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                WaitRule(
+                    Icons.Outlined.BatterySaver, stringResource(UiR.string.set_wait_battery), stringResource(UiR.string.set_wait_all),
+                    note = stringResource(UiR.string.set_wait_battery_note),
+                )
+                WaitRule(Icons.Outlined.WifiOff, stringResource(UiR.string.set_wait_network), stringResource(UiR.string.set_wait_cloud))
+                WaitRule(Icons.AutoMirrored.Outlined.MenuBook, stringResource(UiR.string.set_wait_reader), stringResource(UiR.string.set_wait_on_device))
             }
         }
 
@@ -656,12 +672,27 @@ private fun StudioPage(vm: SettingsViewModel, onBack: (() -> Unit)?, onManageFon
     }
 }
 
+/** A small heading inside a card ("On-device models · Qwen, Gemma"). */
 @Composable
-private fun WaitRule(icon: ImageVector, text: String) {
+private fun CardHeading(text: String) {
+    Text(
+        text.uppercase(), fontFamily = Jakarta, fontWeight = FontWeight.W700, fontSize = 11.sp, letterSpacing = 0.6.sp,
+        color = Tokens.InkSoft, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp),
+    )
+}
+
+/** One rule a Studio run follows by itself: what, an optional exception, and the engines it applies to ([engines]). */
+@Composable
+private fun WaitRule(icon: ImageVector, text: String, engines: String, note: String? = null) {
     Row(verticalAlignment = Alignment.Top) {
         Icon(icon, contentDescription = null, tint = Tokens.InkSoft, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(10.dp))
-        Text(text, fontSize = 13.sp, lineHeight = 18.sp, color = Tokens.Ink)
+        Column(Modifier.weight(1f)) {
+            Text(text, fontSize = 14.sp, lineHeight = 19.sp, color = Tokens.Ink)
+            note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Tokens.InkSoft) }
+        }
+        Spacer(Modifier.width(8.dp))
+        StatusChip(engines, good = false)
     }
 }
 

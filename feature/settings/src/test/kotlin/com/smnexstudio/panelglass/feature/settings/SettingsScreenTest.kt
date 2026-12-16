@@ -186,6 +186,47 @@ class SettingsScreenTest {
         eventually { current().studioOnlyWhileCharging }
     }
 
+    /** Issue #39: a font picked in Settings › Sites › Font stays picked, also for Arabic. */
+    @Test fun theReaderFontPickedStaysPicked() {
+        runBlocking { rig.settings.setDefaultTargetLang(Lang.AR) }
+        screen()
+        open(UiR.string.nav_sites)
+        compose.onNodeWithText(s(UiR.string.studio_color_auto) + " · ", substring = true).tap()
+        eventually { shown(s(UiR.string.studio_font_serif)) }
+        compose.onAllNodesWithText(s(UiR.string.studio_font_serif)).onFirst().tap()
+        eventually { current().readerFontId == "sys:serif" }
+        // Still picked a moment later, and the field names it rather than Auto.
+        Thread.sleep(500)
+        compose.waitForIdle()
+        assertEquals("sys:serif", current().readerFontId)
+        assertFalse(shown(s(UiR.string.studio_color_auto) + " · "))
+    }
+
+    /** Issue #38: the heat pause is on by default and can be switched off. */
+    @Test fun studioHeatPauseCanBeSwitchedOff() {
+        screen()
+        open(UiR.string.nav_studio)
+        assertTrue(current().studioPauseWhenHot)
+        switchOf(s(UiR.string.studio_pause_hot)).tap()
+        eventually { !current().studioPauseWhenHot }
+    }
+
+    /**
+     * Background translation names who each rule is for, as RunRules applies it: the switches under the on-device
+     * heading; battery for every engine, network for cloud ones, the reader for on-device ones. Heat is a switch, so it
+     * is not listed again as automatic.
+     */
+    @Test fun backgroundTranslationSaysWhichEnginesEachRuleHolds() {
+        screen()
+        open(UiR.string.nav_studio)
+        listOf(
+            s(UiR.string.set_studio_on_device).uppercase(), s(UiR.string.set_studio_waits).uppercase(),
+            s(UiR.string.set_wait_battery), s(UiR.string.set_wait_battery_note), s(UiR.string.set_wait_all),
+            s(UiR.string.set_wait_network), s(UiR.string.set_wait_cloud),
+            s(UiR.string.set_wait_reader), s(UiR.string.set_wait_on_device),
+        ).forEach { assertTrue(it, shown(it)) }
+    }
+
     @Test fun theSourceLanguagePickedIsSaved() {
         screen()
         open(UiR.string.set_page_languages)

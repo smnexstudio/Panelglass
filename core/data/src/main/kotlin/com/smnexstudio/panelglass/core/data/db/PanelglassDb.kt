@@ -21,7 +21,7 @@ import com.smnexstudio.panelglass.core.model.UserFont
         Site::class, SfxCacheEntry::class, GlossaryEntry::class, HistoryEntry::class,
         Manga::class, Chapter::class, StudioPage::class, Bubble::class, UserFont::class, SeriesNotes::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 @TypeConverters(StudioConverters::class)
@@ -36,7 +36,7 @@ abstract class PanelglassDb : RoomDatabase() {
 
     companion object {
         /** Every migration, in order. A version without a path here is rebuilt empty (`fallbackToDestructiveMigration`). */
-        val MIGRATIONS: Array<Migration> get() = arrayOf(MIGRATION_3_4, MIGRATION_4_5)
+        val MIGRATIONS: Array<Migration> get() = arrayOf(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
     }
 }
 
@@ -65,5 +65,16 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE `glossary` ADD COLUMN `pronoun` TEXT")
         db.execSQL("CREATE TABLE IF NOT EXISTS `series_notes` (`seriesKey` TEXT NOT NULL, `notes` TEXT NOT NULL, PRIMARY KEY(`seriesKey`))")
+    }
+}
+
+/**
+ * 5 → 6: a Studio manga and a page may set the lettering font of every bubble that sets none (`FontChain`, issue
+ * #39). Both start empty, so every bubble keeps the font it was drawn in.
+ */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `studio_manga` ADD COLUMN `fontId` TEXT")
+        db.execSQL("ALTER TABLE `studio_page` ADD COLUMN `fontId` TEXT")
     }
 }

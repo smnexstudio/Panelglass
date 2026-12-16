@@ -384,7 +384,7 @@ private fun PanelglassMain(startUrl: String? = null, startEngine: String? = null
                     ),
                 ) {
                     // Full height: no pill bar, and the editor pads for the keyboard itself.
-                    Column(Modifier.statusBarsPadding()) { ReviewScreen(onBack = { nav.popBackStack() }, onOpenFonts = { nav.navigate(Routes.STUDIO_FONTS) }) }
+                    Column(Modifier.statusBarsPadding()) { ReviewScreen(onBack = { nav.popBackStack() }) }
                 }
                 composable(
                     Routes.STUDIO_EXPORT,

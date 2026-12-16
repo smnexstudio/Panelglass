@@ -7,6 +7,24 @@ workflow publishes the version's section as the GitHub Release notes.
 
 ## [Unreleased]
 
+### Added
+
+- **Settings › Studio › Pause when hot** (on by default): turn it off if your phone says it is hot when it is not, and on-device Studio runs no longer wait for heat (#38).
+- **Page font and Manga font** in the Studio's Text tool: a bubble without its own font follows its page's font, then its manga's, then the language's default, so one choice restyles every bubble that follows it (#39).
+- **Glossary suggestions in the Studio.** A manga's screen now shows its Glossary & pronouns (the same sheet as the reader's). **Suggest from chapters** asks Gemini or Custom AI once for the recurring names and terms in the manga's translated chapters. You review the list (tick, edit the rendering, choose a pronoun) and nothing is saved until you tap Add. A term the original text does not hold at least twice is never offered, a pronoun is only shown as what the text says and never chosen for you, and a term already in the glossary is never overwritten.
+- **Add your own font from the font picker**, in Settings › Sites › Font and in the Studio alike: the font is added where you are, and chosen at once when it can write the language you translate into.
+
+### Changed
+
+- **The font picker lists only fonts that can write the target language.** The font you have chosen stays listed, marked when it cannot.
+- **Settings › Studio › Background translation is clearer**: the two switches are grouped under the on-device models they affect, and the pauses that happen by themselves are listed apart, each with the engines it applies to.
+
+### Fixed
+
+- **A font you added no longer claims every language.** It was offered for Arabic, Japanese and others it cannot write, and the text then came out in the phone's plain font; fonts already added are checked again (#39).
+- **A Studio font choice no longer reverts to Auto** when the page saved a bubble at the same moment (#39).
+- **Studio runs on Gemini, Custom AI or ML Kit no longer wait for heat**: only on-device models do (#38).
+
 ## [0.7.0] - 2026-11-23
 
 ### Added

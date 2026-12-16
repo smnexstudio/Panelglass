@@ -25,7 +25,7 @@ import javax.inject.Singleton
 enum class PauseReason {
     /** The user paused it (the notification or the chapter screen). */
     USER,
-    /** The phone reports a severe thermal state. */
+    /** The phone reports a severe thermal state and the run uses an on-device model. */
     HOT,
     /** An on-device run with Settings' "only while charging" on, and no charger. */
     CHARGER,
@@ -59,9 +59,13 @@ object RunRules {
 
     fun reason(
         device: DeviceState, engine: EngineId, userPaused: Boolean, onlyWhileCharging: Boolean, readerUsesModel: Boolean,
+        pauseWhenHot: Boolean = true,
     ): PauseReason? = when {
         userPaused -> PauseReason.USER
-        device.severeThermal -> PauseReason.HOT
+        // Only an on-device model heats the phone: a cloud engine or ML Kit is a few network calls (issue #38: a run on
+        // Gemini stopped for good on a phone whose thermal status read severe without being hot).
+        // Settings › Studio › "Pause when hot" turns it off for a phone whose status reads severe wrongly.
+        pauseWhenHot && device.severeThermal && engine.isLocalLlm -> PauseReason.HOT
         engine.isLocalLlm && onlyWhileCharging && !device.charging -> PauseReason.CHARGER
         device.batterySaver && !device.charging -> PauseReason.BATTERY_SAVER
         device.batteryPercent < LOW_BATTERY && !device.charging -> PauseReason.BATTERY_LOW
@@ -112,9 +116,12 @@ class StudioRunGate @Inject constructor(
 
     override fun setUserPaused(paused: Boolean) { _userPaused.value = paused }
 
-    private suspend fun reason(engine: EngineId): PauseReason? = RunRules.reason(
-        device.now(), engine, _userPaused.value, settings.current().studioOnlyWhileCharging, localModelUse.reader.value,
-    )
+    private suspend fun reason(engine: EngineId): PauseReason? {
+        val s = settings.current()
+        return RunRules.reason(
+            device.now(), engine, _userPaused.value, s.studioOnlyWhileCharging, localModelUse.reader.value, s.studioPauseWhenHot,
+        )
+    }
 
     override suspend fun await(engine: EngineId, paused: suspend (PauseReason?) -> Unit) {
         var why = reason(engine) ?: return

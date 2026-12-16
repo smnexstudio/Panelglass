@@ -143,7 +143,7 @@ private enum class Tool { NONE, ADD, TEXT, FILL, RESHAPE, BRUSH }
  * can be undone.
  */
 @Composable
-fun ReviewScreen(onBack: () -> Unit, onOpenFonts: () -> Unit, vm: ReviewViewModel = hiltViewModel()) {
+fun ReviewScreen(onBack: () -> Unit, vm: ReviewViewModel = hiltViewModel()) {
     val pages by vm.pages.collectAsStateWithLifecycle()
     val page by vm.page.collectAsStateWithLifecycle()
     val chapter by vm.chapter.collectAsStateWithLifecycle()
@@ -184,6 +184,10 @@ fun ReviewScreen(onBack: () -> Unit, onOpenFonts: () -> Unit, vm: ReviewViewMode
     }
     val sfxFrame = if (tool == Tool.TEXT) sfxSelected?.let { b -> SfxRenderer.frame(b.copy(sfx = draftSfx[b.id] ?: b.sfx), tgt) } else null
     val selected = bubbles.firstOrNull { it.id == selectedId }
+    // Issue #35: with the Text tool open on a lettered bubble, the page shows a handle that turns its lettering.
+    val styleDrafts by vm.draftStyle.collectAsStateWithLifecycle()
+    val textRotation = if (tool == Tool.TEXT && selected != null && selected.kind != com.smnexstudio.panelglass.core.model.RegionKind.SFX)
+        (styleDrafts[selected.id] ?: selected.style).rotationDeg else null
     fun texts(b: Bubble) = BubbleTexts(draftSource[b.id] ?: b.sourceText, draftTranslation[b.id] ?: b.translatedText)
 
     // A page opens on its first bubble in reading order; the canvas keeps the zoom and brings it into view.
@@ -237,6 +241,8 @@ fun ReviewScreen(onBack: () -> Unit, onOpenFonts: () -> Unit, vm: ReviewViewMode
                 onSfxMove = { dx, dy -> sfxSelected?.let { b -> val e = vm.sfxOf(b); vm.setSfx(b.id, e.copy(transform = e.transform.copy(cx = e.transform.cx + dx, cy = e.transform.cy + dy))) } },
                 onSfxRotate = { deg -> sfxSelected?.let { b -> val e = vm.sfxOf(b); vm.setSfx(b.id, e.copy(transform = e.transform.copy(rotationDeg = ((deg + 540f) % 360f) - 180f))) } },
                 onSfxScale = { f -> sfxSelected?.let { b -> val e = vm.sfxOf(b); val t = e.transform; vm.setSfx(b.id, e.copy(transform = t.copy(scaleX = (t.scaleX * f).coerceIn(0.2f, 4f), scaleY = (t.scaleY * f).coerceIn(0.2f, 4f)))) } },
+                textRotation = textRotation,
+                onTextRotate = { deg -> selected?.let { b -> vm.setStyle(b.id, vm.styleOf(b).copy(rotationDeg = deg)) } },
                 modifier = Modifier.fillMaxSize(),
             ) { toScreen ->
                 val b = bubbles.firstOrNull { it.id == inPlace }
@@ -310,7 +316,7 @@ fun ReviewScreen(onBack: () -> Unit, onOpenFonts: () -> Unit, vm: ReviewViewMode
         } else if (tool != Tool.NONE) {
             // The open tool's options take the editor's place, so the page stays in view while they change it.
             Box(Modifier.weight(1f)) {
-                ToolOptions(tool, selected, vm, tgt, brushMode, brushRadius, { brushMode = it }, { brushRadius = it }, onOpenFonts, onDone = { tool = Tool.NONE })
+                ToolOptions(tool, selected, vm, tgt, brushMode, brushRadius, { brushMode = it }, { brushRadius = it }, onDone = { tool = Tool.NONE })
             }
         } else {
             EditorHeader(
@@ -393,14 +399,16 @@ private fun bounds(b: Bubble): FRect = PolygonFit.bounds(b.polygon)
 @Composable
 private fun ToolOptions(
     tool: Tool, selected: Bubble?, vm: ReviewViewModel, tgt: Lang,
-    brushMode: BrushMode, brushRadius: Float, onBrushMode: (BrushMode) -> Unit, onBrushRadius: (Float) -> Unit, onOpenFonts: () -> Unit, onDone: () -> Unit,
+    brushMode: BrushMode, brushRadius: Float, onBrushMode: (BrushMode) -> Unit, onBrushRadius: (Float) -> Unit, onDone: () -> Unit,
 ) {
     val draftStyle by vm.draftStyle.collectAsStateWithLifecycle()
     val favourites by vm.fontFavourites.collectAsStateWithLifecycle()
     val userFonts by vm.userFonts.collectAsStateWithLifecycle()
-    val choices = FontChoices(favourites, userFonts, vm::toggleFavourite, onOpenFonts)
+    val choices = FontChoices(favourites, userFonts, vm::toggleFavourite, vm::importFonts)
     val style = selected?.let { draftStyle[it.id] ?: it.style }
     val pageBubbles by vm.bubbles.collectAsStateWithLifecycle()
+    val levelFonts by vm.inheritedFonts.collectAsStateWithLifecycle()
+    val inherited = InheritedFonts(levelFonts.first, levelFonts.second, onPage = { vm.setPageFont(it) }, onManga = { vm.setMangaFont(it) })
     val strokes by vm.strokes.collectAsStateWithLifecycle()
     // The colours already on the page, offered first in the colour picker.
     val pageColours = remember(pageBubbles) {
@@ -415,11 +423,12 @@ private fun ToolOptions(
                 SfxPanel(selected, edit, tgt, choices, remembered == selected.id, onEdit = { vm.setSfx(selected.id, it) }, onRemember = { vm.rememberEffect(selected) }, lamaHint = !vm.lamaAvailable)
             }
         } else if (selected != null && style != null) ToolPanel(stringResource(UiR.string.studio_tool_text), onDone) {
-            TextStylePanel(style, tgt, choices, pageColours = pageColours, onStyle = { vm.setStyle(selected.id, it) }, onApplyAll = { s ->
+            TextStylePanel(style, tgt, choices, pageColours = pageColours, inherited = inherited, onStyle = { vm.setStyle(selected.id, it) }, onApplyAll = { s ->
                 vm.setStyleForAll {
                     it.copy(
                         fontId = s.fontId, bold = s.bold, italic = s.italic, uppercase = s.uppercase, sizePx = s.sizePx,
                         textColor = s.textColor, outlineWidthPx = s.outlineWidthPx, outlineColor = s.outlineColor,
+                        rotationDeg = s.rotationDeg,
                     )
                 }
             })

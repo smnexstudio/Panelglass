@@ -4,7 +4,10 @@ import com.smnexstudio.panelglass.feature.studio.importer.readAtMost
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.smnexstudio.panelglass.core.data.repo.FontImporter
 import com.smnexstudio.panelglass.core.data.repo.UserFontRepository
+import com.smnexstudio.panelglass.core.model.FontImportResult
+import com.smnexstudio.panelglass.core.model.FontRefusal
 import com.smnexstudio.panelglass.core.model.FontRole
 import com.smnexstudio.panelglass.core.model.UserFont
 import com.smnexstudio.panelglass.core.render.FontEntry
@@ -12,7 +15,11 @@ import com.smnexstudio.panelglass.core.render.FontNameTable
 import com.smnexstudio.panelglass.core.render.FontProbe
 import com.smnexstudio.panelglass.core.render.StudioFonts
 import com.smnexstudio.panelglass.feature.studio.StorageSpace
+import dagger.Binds
+import dagger.Module
+import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,32 +34,44 @@ import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Why a picked file was not added. */
-enum class FontRefusal { TOO_LARGE, NOT_A_FONT, UNUSABLE, ALREADY_ADDED, NO_SPACE }
-
-/** What one pick did: the fonts added or extended, and each refused file with its reason. */
-data class FontImportResult(val added: List<UserFont>, val refused: List<Pair<String, FontRefusal>>)
-
 /**
  * The user's own fonts (docs/STUDIO_PLAN.md › My fonts). A picked file is copied into `filesDir/fonts/user/<sha256>.<ext>`
  * (never used from its picker URI), and kept only when it is at most [MAX_BYTES], starts with a font signature and
  * loads and draws on this phone. Its family and style come from its own `name` table; a family's Regular / Bold /
  * Italic files become one font, whichever pick they come in. The same file twice is one font (found by its hash).
  * The rows feed [StudioFonts] for as long as the app runs, so the editor and the renderer see every change at once.
+ * It is the app's [FontImporter]: the font picker adds fonts through it in Settings and in the Studio.
  */
 @Singleton
 class UserFontStore @Inject constructor(
     @ApplicationContext private val context: Context,
     private val repo: UserFontRepository,
-) {
+) : FontImporter {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Mutex()
     val dir: File = File(context.filesDir, "fonts/user")
 
-    /** Keeps [StudioFonts] in step with the table; called once at app start. */
+    /** Keeps [StudioFonts] in step with the table and checks the fonts' scripts again; called once at app start. */
     fun start() {
         StudioFonts.userDir = dir
         scope.launch { repo.fonts.collect { StudioFonts.setUserFonts(it) } }
+        scope.launch { reprobe() }
+    }
+
+    /**
+     * Measures every added font's scripts again ([FontProbe]) and saves those that changed. Fonts added before issue #39
+     * were said to draw every script (the phone's own fonts answered for them), so a Latin font was offered for Arabic.
+     * A font whose files cannot be read now keeps what it had.
+     */
+    suspend fun reprobe() = lock.withLock {
+        withContext(Dispatchers.IO) {
+            for (font in repo.all()) {
+                val measured = font.files.values.map { FontProbe.probe(File(dir, it)) }
+                if (measured.any { it == null }) continue
+                val scripts = measured.flatMap { it!! }.toSet()
+                if (scripts != font.scripts.toSet()) repo.save(font.copy(scripts = scripts))
+            }
+        }
     }
 
     val fonts = repo.fonts
@@ -65,10 +84,11 @@ class UserFontStore @Inject constructor(
     /** Deletes the font and its files; bubbles using it letter with the language default from now on. */
     suspend fun delete(font: UserFont) = lock.withLock {
         repo.delete(font)
+        StudioFonts.setUserFonts(repo.all())
         withContext(Dispatchers.IO) { font.files.values.forEach { File(dir, it).delete() } }
     }
 
-    suspend fun import(uris: List<Uri>): FontImportResult = lock.withLock {
+    override suspend fun import(uris: List<Uri>): FontImportResult = lock.withLock {
         withContext(Dispatchers.IO) {
             dir.mkdirs()
             val existing = repo.all().toMutableList()
@@ -117,6 +137,8 @@ class UserFontStore @Inject constructor(
                     }
                 }
             }
+            // The picker selects a font it just added: the renderer must know it now, not when the table's flow emits.
+            if (added.isNotEmpty()) StudioFonts.setUserFonts(repo.all())
             FontImportResult(added.values.toList(), refused)
         }
     }
@@ -161,10 +183,12 @@ class UserFontStore @Inject constructor(
 
     companion object {
         const val MAX_BYTES = 50L * 1024 * 1024
-        /** What the picker offers; the signature decides, so a font a file manager types as binary is accepted too. */
-        val MIME_TYPES = arrayOf(
-            "font/ttf", "font/otf", "font/collection", "font/sfnt", "application/x-font-ttf", "application/x-font-otf",
-            "application/font-sfnt", "application/vnd.ms-opentype", "application/octet-stream",
-        )
     }
+}
+
+/** Every screen adds fonts through the one store: Settings gets it as a [FontImporter] without the Studio module. */
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class UserFontModule {
+    @Binds abstract fun importer(impl: UserFontStore): FontImporter
 }

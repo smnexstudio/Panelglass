@@ -142,8 +142,11 @@ class StudioRenderer @Inject constructor() {
             canvas.drawPath(path, p.fill)
         }
         val box = textBox ?: PolygonFit.innerRect(b.polygon) ?: run { canvas.restore(); drawBorder(canvas, path, style, scale); return }
-        val w = (box.width * scale).toInt().coerceAtLeast(4)
-        val h = (box.height * scale).toInt().coerceAtLeast(4)
+        // Turned lettering is fitted into the largest rectangle that, turned, still lies inside the text box.
+        val turn = RotatedFit.normalize(style.rotationDeg).takeIf { kotlin.math.abs(it) >= RotatedFit.STRAIGHT }
+        val (fitW, fitH) = RotatedFit.inner(box.width * scale, box.height * scale, turn ?: 0f)
+        val w = fitW.toInt().coerceAtLeast(4)
+        val h = fitH.toInt().coerceAtLeast(4)
         val text = b.translatedText.trim().let { if (style.uppercase) it.uppercase(Locale.forLanguageTag(tgt.code)) else it }
         val tp = p.text
         tp.typeface = StudioFonts.typeface(style.fontId, tgt, style.bold, style.italic)
@@ -160,9 +163,11 @@ class StudioRenderer @Inject constructor() {
             val maxSize = (glyph * MAX_OF_SOURCE).coerceIn(MIN_MAX_PX, MAX_PX) * scale
             TextFit.fit(text, w, h, tp, maxSize, min(MIN_PX * scale, maxSize), rtl = rtl)
         }
-        val x = box.left * scale + (w - layout.width) / 2f
-        val y = box.top * scale + (h - layout.height) / 2f
-        canvas.translate(x, y)
+        // Centred on the text box, turned about that centre.
+        val cx = (box.left + box.width / 2f) * scale
+        val cy = (box.top + box.height / 2f) * scale
+        if (turn != null) canvas.rotate(turn, cx, cy)
+        canvas.translate(cx - layout.width / 2f, cy - layout.height / 2f)
         val outline = style.outlineWidthPx.takeIf { it > 0f } ?: if (b.kind == RegionKind.SFX) tp.textSize / scale * 0.14f else 0f
         if (outline > 0f) {
             val sp = p.stroke

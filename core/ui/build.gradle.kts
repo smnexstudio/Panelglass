@@ -32,6 +32,8 @@ dependencies {
     api(project(":core:model"))
     // The Studio's fonts, for the font picker Settings and the Studio share (fonts/FontBrowser.kt).
     implementation(project(":core:render"))
+    // The font picker's "Add your own font" opens the system file picker itself.
+    implementation(libs.androidx.activity.compose)
 
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.junit.vintage)
