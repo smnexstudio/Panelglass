@@ -1,11 +1,19 @@
 package com.smnexstudio.panelglass.core.model
 
 /**
- * The LiteRT-LM backend for Qwen. The GPU is ~3× faster but locks ~2.8 GB; on the CPU the weights stay a
- * memory-mapped file the system can reclaim (~0.6 GB pinned). AUTO takes the CPU on phones under 6 GB of RAM
- * (docs/MEMORY_USAGE.md). A GPU the runtime cannot use falls back to the CPU whatever the choice.
+ * Where every on-device model runs (Settings › Models & downloads › Where models run). The CPU is the default: on
+ * LiteRT-LM 0.20.1 it was as fast as the GPU or faster for every model on the test phone and pinned 0.4–0.5 GB against
+ * the GPU's 1.6–2.4 GB (docs/MEMORY_USAGE.md). A GPU the runtime cannot use falls back to the CPU. The former
+ * Automatic (always the CPU) reads back as CPU.
  */
-enum class QwenBackend { AUTO, GPU, CPU }
+enum class QwenBackend { CPU, GPU }
+
+/**
+ * The GPU's activation precision (Settings › GPU precision). AUTO is half (float16) everywhere but Qualcomm Adreno,
+ * which gets full (float32): half there garbles copied digits (LiteRT-LM #4001, #4749). Full halves the GPU's decode
+ * speed and holds about 0.7 GB more for Gemma 4. Not used on the CPU.
+ */
+enum class GpuPrecisionChoice { AUTO, HALF, FULL }
 
 data class Settings(
     val defaultSourceLang: Lang = Lang.JA,
@@ -31,8 +39,15 @@ data class Settings(
     val translateOnOpen: Boolean = false,
     val blockListUpdatedAt: Long = 0L,
     val appTheme: AppTheme = AppTheme.DEFAULT,
-    /** Where Qwen runs; [QwenBackend.AUTO] decides by the phone's RAM. */
-    val qwenBackend: QwenBackend = QwenBackend.AUTO,
+    /** Where every on-device model runs: the CPU unless the user picks the GPU. */
+    val qwenBackend: QwenBackend = QwenBackend.CPU,
+    /** The GPU's precision; only read when [qwenBackend] is the GPU. */
+    val gpuPrecision: GpuPrecisionChoice = GpuPrecisionChoice.AUTO,
+    /**
+     * Faster replies: speculative decoding (MTP) for a model whose file carries the heads (Gemma 4 only), on the GPU
+     * only. On the test phone Gemma 4 took 8.3 s for 8 lines against 13.4 s without, holding about 0.2 GB more.
+     */
+    val fasterReplies: Boolean = true,
     /** Notes for the AI engines on every series (tone, honorifics); a series adds its own in the reader. */
     val translationNotes: String = TranslationNotes.DEFAULT,
     /** Ask GitHub for a newer release once a day at start (Settings › About); the manual check works either way. */

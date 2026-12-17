@@ -13,10 +13,13 @@ workflow publishes the version's section as the GitHub Release notes.
 - **Page font and Manga font** in the Studio's Text tool: a bubble without its own font follows its page's font, then its manga's, then the language's default, so one choice restyles every bubble that follows it (#39).
 - **Glossary suggestions in the Studio.** A manga's screen now shows its Glossary & pronouns (the same sheet as the reader's). **Suggest from chapters** asks Gemini or Custom AI once for the recurring names and terms in the manga's translated chapters. You review the list (tick, edit the rendering, choose a pronoun) and nothing is saved until you tap Add. A term the original text does not hold at least twice is never offered, a pronoun is only shown as what the text says and never chosen for you, and a term already in the glossary is never overwritten.
 - **Add your own font from the font picker**, in Settings › Sites › Font and in the Studio alike: the font is added where you are, and chosen at once when it can write the language you translate into.
+- **Faster replies for Gemma 4 on the GPU** (a switch in Gemma 4's row, on by default): the model guesses a few words ahead and checks them in one step. Translations are the same, up to 40% sooner (8 bubbles in 8.3 s instead of 13.4 s on our test phone), for about 200 MB more memory. It is greyed while models run on the CPU.
 
 ### Changed
 
 - **The font picker lists only fonts that can write the target language.** The font you have chosen stays listed, marked when it cannot.
+- **Qwen 2.5 1.5B needs a new download (1.6 GB).** The on-device runtime was updated to run the new model, and it cannot read the earlier Qwen 2.5 file, which is removed to give the space back. Download it again from Settings › Models & downloads.
+- **Settings › Models & downloads › Where models run** (was "Qwen runs on") is now CPU or GPU, and **the CPU is the default for every on-device model, Gemma 4 included**: in our tests it was as fast as the GPU and held a fraction of the memory. A phone set to Automatic now uses the CPU. Choose GPU to use it anyway. **GPU precision** sits under it: Automatic uses half precision, except on Qualcomm (Adreno) phones, which get full precision to avoid the garbled numbers half precision causes there. Half and Full set either one yourself.
 - **Settings › Studio › Background translation is clearer**: the two switches are grouped under the on-device models they affect, and the pauses that happen by themselves are listed apart, each with the engines it applies to.
 
 ### Fixed
@@ -24,6 +27,7 @@ workflow publishes the version's section as the GitHub Release notes.
 - **A font you added no longer claims every language.** It was offered for Arabic, Japanese and others it cannot write, and the text then came out in the phone's plain font; fonts already added are checked again (#39).
 - **A Studio font choice no longer reverts to Auto** when the page saved a bubble at the same moment (#39).
 - **Studio runs on Gemini, Custom AI or ML Kit no longer wait for heat**: only on-device models do (#38).
+- **An on-device model can no longer write on without end.** Every request now has a length limit, so a model that drifts off (or reasons where it should only translate) stops, and that bubble is asked again on its own.
 
 ## [0.7.0] - 2026-11-23
 

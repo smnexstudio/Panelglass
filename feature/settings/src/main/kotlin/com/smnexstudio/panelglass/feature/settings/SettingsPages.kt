@@ -77,6 +77,7 @@ import com.smnexstudio.panelglass.core.model.EngineId
 import com.smnexstudio.panelglass.core.model.FontRole
 import com.smnexstudio.panelglass.core.model.ModelState
 import com.smnexstudio.panelglass.core.model.QwenBackend
+import com.smnexstudio.panelglass.core.model.GpuPrecisionChoice
 import com.smnexstudio.panelglass.core.model.SfxMode
 import com.smnexstudio.panelglass.core.model.TranslationNotes
 import com.smnexstudio.panelglass.core.ui.ActionRow
@@ -478,9 +479,23 @@ private fun ModelsPage(vm: SettingsViewModel, sheets: SettingsSheets, onBack: ((
                     missingNote = if (m.minRamGb > 0) stringResource(UiR.string.model_needs_ram, m.minRamGb) else null,
                     onDownload = { vm.downloadModel(m) }, onCancel = { vm.cancelDownload(m) }, onDelete = { vm.deleteModel(m) },
                 )
-                if (m == LocalModel.QWEN15) QwenBackendChoice(s.qwenBackend, vm)
+                // Faster replies (MTP): only a file with the heads (Gemma 4), only on the GPU; greyed and off on the CPU.
+                if (m.mtp) {
+                    val gpu = s.qwenBackend == QwenBackend.GPU
+                    ToggleCardRow(
+                        stringResource(UiR.string.mtp_title), gpu && s.fasterReplies,
+                        secondary = if (gpu) stringResource(UiR.string.mtp_note_on, 40) else stringResource(UiR.string.mtp_note_off),
+                        enabled = gpu, badge = stringResource(UiR.string.mtp_badge),
+                        modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp).clip(RoundedCornerShape(14.dp))
+                            .background(if (gpu) Tokens.YellowTint else Tokens.Bg),
+                    ) { vm.setFasterReplies(it) }
+                }
             }
         }
+
+        // Every on-device model follows it, Gemma 4 included (LocalEngines.bindSettings).
+        SectionLabel(stringResource(UiR.string.set_models_where))
+        TokenCard(Modifier.padding(horizontal = 16.dp)) { BackendChoice(s.qwenBackend, s.gpuPrecision, vm) }
 
         SectionLabel(stringResource(UiR.string.set_models_reading))
         TokenCard(Modifier.padding(horizontal = 16.dp)) {
@@ -504,26 +519,72 @@ private fun ModelsPage(vm: SettingsViewModel, sheets: SettingsSheets, onBack: ((
     }
 }
 
-/** Qwen's backend as three choices, with what the current one means on this phone. */
+/**
+ * Where models run (CPU, the default, or GPU), then the GPU's precision: always shown, greyed on the CPU, where it does
+ * not apply. On the GPU a note says the first start of a model, or of a new precision or Faster replies, is slow.
+ */
 @Composable
-private fun QwenBackendChoice(current: QwenBackend, vm: SettingsViewModel) {
-    val gpu = stringResource(UiR.string.qwen_backend_gpu); val cpu = stringResource(UiR.string.qwen_backend_cpu)
-    Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp)) {
-        Text(stringResource(UiR.string.qwen_backend), style = MaterialTheme.typography.bodySmall, color = Tokens.InkSoft)
-        Spacer(Modifier.height(6.dp))
+private fun BackendChoice(backend: QwenBackend, precision: GpuPrecisionChoice, vm: SettingsViewModel) {
+    val gpu = backend == QwenBackend.GPU
+    val cpuName = stringResource(UiR.string.qwen_backend_cpu); val gpuName = stringResource(UiR.string.qwen_backend_gpu)
+    Column(Modifier.fillMaxWidth().padding(14.dp)) {
         SegmentedChoice(
-            QwenBackend.entries, current,
-            label = { when (it) { QwenBackend.AUTO -> stringResource(UiR.string.set_backend_auto); QwenBackend.GPU -> gpu; QwenBackend.CPU -> cpu } },
+            listOf(QwenBackend.CPU, QwenBackend.GPU), backend,
+            label = { if (it == QwenBackend.GPU) gpuName else cpuName },
             onPick = { vm.setQwenBackend(it) },
         )
         Text(
-            when (current) {
-                QwenBackend.AUTO -> stringResource(UiR.string.qwen_backend_auto, if (vm.qwenAutoOnCpu) cpu else gpu) + " · " +
-                    stringResource(UiR.string.qwen_backend_auto_note, DeviceMemory.AUTO_GPU_MIN_GB)
-                QwenBackend.GPU -> stringResource(UiR.string.qwen_backend_gpu_note)
-                QwenBackend.CPU -> stringResource(UiR.string.qwen_backend_cpu_note)
+            if (gpu) gpuName else stringResource(UiR.string.backend_default, cpuName),
+            fontFamily = Jakarta, fontWeight = FontWeight.W700, fontSize = 15.sp, color = Tokens.Ink,
+            modifier = Modifier.padding(top = 12.dp),
+        )
+    }
+    CardDivider()
+    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(UiR.string.gpu_precision), fontFamily = Jakarta, fontWeight = FontWeight.W600, fontSize = 15.sp,
+                color = if (gpu) Tokens.Ink else Tokens.InkSoft,
+            )
+            Spacer(Modifier.width(6.dp))
+            StatusChip(stringResource(UiR.string.gpu_only), good = false)
+        }
+        Spacer(Modifier.height(8.dp))
+        val autoFull = vm.gpuAutoIsFull
+        SegmentedChoice(
+            GpuPrecisionChoice.entries, precision,
+            label = {
+                when (it) {
+                    GpuPrecisionChoice.AUTO -> stringResource(UiR.string.set_backend_auto)
+                    GpuPrecisionChoice.HALF -> stringResource(UiR.string.precision_half)
+                    GpuPrecisionChoice.FULL -> stringResource(UiR.string.precision_full)
+                }
             },
-            style = MaterialTheme.typography.bodySmall, color = Tokens.InkSoft, modifier = Modifier.padding(top = 6.dp),
+            sub = {
+                when (it) {
+                    GpuPrecisionChoice.AUTO -> stringResource(if (autoFull) UiR.string.precision_auto_full else UiR.string.precision_auto_half)
+                    GpuPrecisionChoice.HALF -> stringResource(UiR.string.precision_half_sub)
+                    GpuPrecisionChoice.FULL -> stringResource(UiR.string.precision_full_sub)
+                }
+            },
+            onPick = { vm.setGpuPrecision(it) }, enabled = gpu,
+        )
+        Text(
+            stringResource(
+                when {
+                    !gpu -> UiR.string.precision_note_cpu
+                    precision == GpuPrecisionChoice.HALF -> UiR.string.precision_note_half
+                    precision == GpuPrecisionChoice.FULL -> UiR.string.precision_note_full
+                    autoFull -> UiR.string.precision_note_auto_full
+                    else -> UiR.string.precision_note_auto_half
+                },
+            ),
+            style = MaterialTheme.typography.bodySmall, color = Tokens.InkSoft, modifier = Modifier.padding(top = 8.dp),
+        )
+        if (gpu) Text(
+            stringResource(UiR.string.gpu_first_start), style = MaterialTheme.typography.bodySmall, color = Tokens.Ink,
+            modifier = Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Tokens.YellowTint)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
         )
     }
 }

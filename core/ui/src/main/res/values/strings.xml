@@ -46,13 +46,29 @@
     <string name="section_translation">Translation</string>
     <string name="section_browsing">Browsing</string>
     <string name="block_ads">Block ads and popups</string>
-    <string name="qwen_backend">Qwen runs on</string>
-    <string name="qwen_backend_auto">Automatic · %1$s</string>
+    <string name="qwen_backend">On-device models run on</string>
     <string name="qwen_backend_gpu">GPU</string>
     <string name="qwen_backend_cpu">CPU</string>
-    <string name="qwen_backend_auto_note">CPU on phones with less than %1$d GB of RAM, GPU otherwise</string>
-    <string name="qwen_backend_gpu_note">About 3× faster; needs about 3 GB of free memory</string>
-    <string name="qwen_backend_cpu_note">About 3× slower; needs much less memory</string>
+    <string name="set_models_where">Where models run</string>
+    <string name="backend_default">%1$s · default</string>
+    <string name="gpu_precision">GPU precision</string>
+    <string name="gpu_only">GPU only</string>
+    <string name="precision_half">Half</string>
+    <string name="precision_full">Full</string>
+    <string name="precision_auto_half">Half here</string>
+    <string name="precision_auto_full">Full here</string>
+    <string name="precision_note_cpu">Applies only when models run on the GPU. Choose GPU above to change it.</string>
+    <string name="precision_note_auto_half">Half on this phone. Full on Qualcomm Adreno GPUs, where half precision can garble copied numbers.</string>
+    <string name="precision_note_auto_full">Full on this phone: on Qualcomm Adreno GPUs, half precision can garble copied numbers.</string>
+    <string name="precision_note_half">Faster and lighter. On Qualcomm Adreno GPUs it can garble copied numbers.</string>
+    <string name="precision_note_full">About half the writing speed of Half, and more memory. Choose it if numbers come out wrong.</string>
+    <string name="gpu_first_start">The first GPU start of each model, and after changing precision or Faster replies, takes up to a minute while it is prepared for this phone. Later starts take a few seconds.</string>
+    <string name="mtp_title">Faster replies</string>
+    <string name="mtp_note_on">Guesses a few words ahead and checks them in one step. Same translations, up to %1$d%% sooner; about 200 MB more memory.</string>
+    <string name="mtp_note_off">Works only when models run on the GPU. Choose GPU under Where models run.</string>
+    <string name="precision_half_sub" translatable="false">float16</string>
+    <string name="precision_full_sub" translatable="false">float32</string>
+    <string name="mtp_badge" translatable="false">MTP</string>
 
     <!-- Library -->
     <string name="library_subtitle">Your reading list</string>

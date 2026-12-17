@@ -42,6 +42,7 @@ import com.smnexstudio.panelglass.core.model.EngineId
 import com.smnexstudio.panelglass.core.model.CustomEndpoint
 import com.smnexstudio.panelglass.core.model.Lang
 import com.smnexstudio.panelglass.core.model.QwenBackend
+import com.smnexstudio.panelglass.core.model.GpuPrecisionChoice
 import com.smnexstudio.panelglass.core.model.RegionItem
 import com.smnexstudio.panelglass.core.model.RegionKind
 import com.smnexstudio.panelglass.core.model.Settings
@@ -209,8 +210,15 @@ class SettingsViewModel @Inject constructor(
 
     // ---- browsing / storage ------------------------------------------------------------------
     fun setAdBlock(v: Boolean) = viewModelScope.launch { repo.setAdBlockDefault(v) }
-    /** Takes effect at Qwen's next call: a model already loaded on the other backend is reloaded then. */
+    /**
+     * Where models run, GPU precision and Faster replies take effect at a model's next call: one loaded with another
+     * choice is reloaded then.
+     */
     fun setQwenBackend(v: QwenBackend) = viewModelScope.launch { repo.setQwenBackend(v) }
+    fun setGpuPrecision(v: GpuPrecisionChoice) = viewModelScope.launch { repo.setGpuPrecision(v) }
+    fun setFasterReplies(v: Boolean) = viewModelScope.launch { repo.setFasterReplies(v) }
+    /** Whether the GPU's Automatic precision is full on this phone (Qualcomm Adreno); else half. */
+    val gpuAutoIsFull: Boolean by lazy { DeviceMemory.gpuAutoIsFull() }
     fun setStudioOnlyWhileCharging(v: Boolean) = viewModelScope.launch { repo.setStudioOnlyWhileCharging(v) }
     fun setStudioPauseWhenHot(v: Boolean) = viewModelScope.launch { repo.setStudioPauseWhenHot(v) }
     /** Models and language packs over Wi-Fi only; the app keeps the download code in step (`PanelglassApp`). */
@@ -318,8 +326,6 @@ class SettingsViewModel @Inject constructor(
     val appVersion: String get() = updates.currentVersion
     fun checkForUpdates() = updates.checkNow()
     fun setAutoUpdateCheck(v: Boolean) = viewModelScope.launch { repo.setAutoUpdateCheck(v) }
-    /** What Automatic picks on this phone (by its RAM), shown next to the choice. */
-    val qwenAutoOnCpu: Boolean = DeviceMemory.qwenOnCpu(context, QwenBackend.AUTO)
     /** The reader's font, a Studio font id; null for Auto (the target language's comic font). */
     fun setReaderFont(id: String?) = viewModelScope.launch { repo.setReaderFont(id) }
     /** Notes for the AI engines on every series. */

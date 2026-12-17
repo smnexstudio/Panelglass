@@ -398,22 +398,32 @@ fun TextAction(text: String, color: Color = Tokens.SkyDeep, onClick: () -> Unit)
 
 /**
  * Toggle row inside a card. The whole row is the switch (one control named by its label, for TalkBack too); the
- * [Switch] only shows the state.
+ * [Switch] only shows the state. A row that is not [enabled] is greyed and cannot be switched; a [badge] is a small
+ * chip after the label.
  */
 @Composable
-fun ToggleCardRow(label: String, checked: Boolean, secondary: String? = null, onChange: (Boolean) -> Unit) {
+fun ToggleCardRow(
+    label: String, checked: Boolean, secondary: String? = null, enabled: Boolean = true, badge: String? = null,
+    modifier: Modifier = Modifier, onChange: (Boolean) -> Unit,
+) {
     val theme = LocalAppTheme.current
     Row(
-        Modifier.fillMaxWidth().toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+        modifier.fillMaxWidth().toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
             .padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyLarge, color = Tokens.Ink)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(label, style = MaterialTheme.typography.bodyLarge, color = if (enabled) Tokens.Ink else Tokens.InkSoft)
+                if (badge != null) Text(
+                    badge, fontWeight = FontWeight.W700, fontSize = 11.sp, color = Tokens.InkSoft, maxLines = 1,
+                    modifier = Modifier.padding(start = 6.dp).clip(RoundedCornerShape(9.dp)).background(Tokens.Card).padding(horizontal = 7.dp, vertical = 2.dp),
+                )
+            }
             if (secondary != null) Text(secondary, style = MaterialTheme.typography.bodySmall, color = Tokens.InkSoft)
         }
         Switch(
-            checked = checked, onCheckedChange = null,
+            checked = checked, onCheckedChange = null, enabled = enabled,
             colors = SwitchDefaults.colors(
                 // A dark track (Paper & Ink's navy, Soft Bloom's lavender) needs a white knob: Ink vanished on it.
                 checkedThumbColor = if (theme == AppTheme.SOFT_BLOOM || theme == AppTheme.PAPER_INK) Color.White else Tokens.Ink,

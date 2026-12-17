@@ -10,6 +10,7 @@ import com.smnexstudio.panelglass.core.model.BubbleFont
 import com.smnexstudio.panelglass.core.model.EngineId
 import com.smnexstudio.panelglass.core.model.Lang
 import com.smnexstudio.panelglass.core.model.QwenBackend
+import com.smnexstudio.panelglass.core.model.GpuPrecisionChoice
 import com.smnexstudio.panelglass.core.model.Settings
 import com.smnexstudio.panelglass.core.model.SfxMode
 import com.smnexstudio.panelglass.core.model.TranslationNotes
@@ -103,8 +104,27 @@ class SettingsRepositoryTest {
         raw("appTheme", "neon")
         val s = repo.current()
         assertEquals(Lang.JA, s.defaultSourceLang)
-        assertEquals(QwenBackend.AUTO, s.qwenBackend)
+        assertEquals(QwenBackend.CPU, s.qwenBackend)
         assertEquals(Settings().appTheme, s.appTheme)
+    }
+
+    /**
+     * Where models run is CPU or GPU, the CPU by default; the former Automatic (always the CPU) reads back as the CPU.
+     * GPU precision starts on Automatic and Faster replies on; both are kept as set.
+     */
+    @Test fun backendPrecisionAndFasterReplies() = runBlocking {
+        assertEquals(QwenBackend.CPU, repo.current().qwenBackend)
+        assertEquals(GpuPrecisionChoice.AUTO, repo.current().gpuPrecision)
+        assertTrue(repo.current().fasterReplies)
+        raw("qwenBackend", "AUTO")
+        assertEquals(QwenBackend.CPU, repo.current().qwenBackend, "the retired Automatic is the CPU")
+        repo.setQwenBackend(QwenBackend.GPU)
+        repo.setGpuPrecision(GpuPrecisionChoice.FULL)
+        repo.setFasterReplies(false)
+        val s = repo.current()
+        assertEquals(QwenBackend.GPU, s.qwenBackend)
+        assertEquals(GpuPrecisionChoice.FULL, s.gpuPrecision)
+        assertEquals(false, s.fasterReplies)
     }
 
     /** Notes never saved read as the default; notes the user cleared stay empty and never come back. */

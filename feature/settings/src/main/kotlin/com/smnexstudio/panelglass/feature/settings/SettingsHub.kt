@@ -171,7 +171,8 @@ private fun settingsIndex(vm: SettingsViewModel): List<SearchHit> {
         )) +
         hits(SettingsPage.MODELS, listOf(
             pageTitle(SettingsPage.MODELS), s(UiR.string.qwen_backend), s(UiR.string.model_manga_ocr), s(UiR.string.model_lama),
-            s(UiR.string.packs_title), s(UiR.string.set_wifi_only),
+            s(UiR.string.packs_title), s(UiR.string.set_wifi_only), s(UiR.string.set_models_where), s(UiR.string.gpu_precision),
+            s(UiR.string.mtp_title),
         ) + vm.localModels.map { it.label }) +
         hits(SettingsPage.READER, listOf(
             pageTitle(SettingsPage.READER), s(UiR.string.settings_fonts), s(UiR.string.set_page_translate_into), s(UiR.string.block_ads),

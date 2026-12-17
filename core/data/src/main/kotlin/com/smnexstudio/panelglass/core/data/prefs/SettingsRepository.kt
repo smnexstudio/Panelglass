@@ -14,6 +14,7 @@ import com.smnexstudio.panelglass.core.model.EngineId
 import com.smnexstudio.panelglass.core.model.FreeTextMode
 import com.smnexstudio.panelglass.core.model.Lang
 import com.smnexstudio.panelglass.core.model.QwenBackend
+import com.smnexstudio.panelglass.core.model.GpuPrecisionChoice
 import com.smnexstudio.panelglass.core.model.Settings
 import com.smnexstudio.panelglass.core.model.SfxMode
 import com.smnexstudio.panelglass.core.model.TranslationNotes
@@ -56,6 +57,8 @@ class SettingsRepository @Inject constructor(
         val studioExportContent = stringPreferencesKey("studioExportContent")
         val fontFavourites = stringPreferencesKey("fontFavourites")
         val qwenBackend = stringPreferencesKey("qwenBackend")
+        val gpuPrecision = stringPreferencesKey("gpuPrecision")
+        val fasterReplies = booleanPreferencesKey("fasterReplies")
         val automaticPacks = booleanPreferencesKey("automaticPacksDone")
         val automaticModels = booleanPreferencesKey("automaticModelsDone")
         val notificationsAsked = booleanPreferencesKey("notificationsAsked")
@@ -100,7 +103,10 @@ class SettingsRepository @Inject constructor(
             translateOnOpen = p[K.translateOnOpen] ?: d.translateOnOpen,
             blockListUpdatedAt = p[K.blockListUpdatedAt] ?: d.blockListUpdatedAt,
             appTheme = p[K.theme]?.let { AppTheme.fromId(it) } ?: d.appTheme,
+            // The former "AUTO" (always the CPU) is no longer a choice: it reads back as the default, the CPU.
             qwenBackend = p[K.qwenBackend]?.let { enumOrNull<QwenBackend>(it) } ?: d.qwenBackend,
+            gpuPrecision = p[K.gpuPrecision]?.let { enumOrNull<GpuPrecisionChoice>(it) } ?: d.gpuPrecision,
+            fasterReplies = p[K.fasterReplies] ?: d.fasterReplies,
             translationNotes = p[K.translationNotes] ?: d.translationNotes,
             autoUpdateCheck = p[K.autoUpdateCheck] ?: d.autoUpdateCheck,
             studioOnlyWhileCharging = p[K.studioOnlyWhileCharging] ?: d.studioOnlyWhileCharging,
@@ -177,6 +183,8 @@ class SettingsRepository @Inject constructor(
     suspend fun setBlockListUpdatedAt(v: Long) { dataStore.edit { it[K.blockListUpdatedAt] = v } }
     suspend fun setAppTheme(v: AppTheme) { dataStore.edit { it[K.theme] = v.id } }
     suspend fun setQwenBackend(v: QwenBackend) { dataStore.edit { it[K.qwenBackend] = v.name } }
+    suspend fun setGpuPrecision(v: GpuPrecisionChoice) { dataStore.edit { it[K.gpuPrecision] = v.name } }
+    suspend fun setFasterReplies(v: Boolean) { dataStore.edit { it[K.fasterReplies] = v } }
     /** When GitHub was last asked for a newer release (the daily check). */
     suspend fun updateCheckedAt(): Long = dataStore.data.first()[K.updateCheckedAt] ?: 0L
     suspend fun setUpdateCheckedAt(v: Long) { dataStore.edit { it[K.updateCheckedAt] = v } }

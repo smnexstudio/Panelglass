@@ -27,6 +27,8 @@ import com.smnexstudio.panelglass.core.model.CustomProvider
 import com.smnexstudio.panelglass.core.model.Lang
 import com.smnexstudio.panelglass.core.model.Manga
 import com.smnexstudio.panelglass.core.model.QwenBackend
+import com.smnexstudio.panelglass.core.model.GpuPrecisionChoice
+import androidx.compose.ui.test.assertIsNotEnabled
 import com.smnexstudio.panelglass.core.model.SfxMode
 import com.smnexstudio.panelglass.core.model.StudioPage
 import com.smnexstudio.panelglass.core.model.TranslationNotes
@@ -304,11 +306,21 @@ class SettingsScreenTest {
         eventually { rig.blockListUpdates == 1 }
     }
 
-    @Test fun qwenCanBeToldToRunOnTheCpu() {
+    /**
+     * Models run on the CPU until the GPU is picked; GPU precision is greyed until then, and can be chosen after.
+     */
+    @Test fun modelsCanBeToldToRunOnTheGpuWithAPrecision() {
         screen()
         open(UiR.string.set_page_models)
-        compose.onNodeWithText(s(UiR.string.qwen_backend_cpu)).tap()
-        eventually { current().qwenBackend == QwenBackend.CPU }
+        compose.onNodeWithText(s(UiR.string.backend_default, s(UiR.string.qwen_backend_cpu))).assertExists()
+        compose.onNodeWithText(s(UiR.string.precision_note_cpu)).assertExists()
+        compose.onNodeWithText(s(UiR.string.precision_full)).assertIsNotEnabled()
+        assertEquals(GpuPrecisionChoice.AUTO, current().gpuPrecision)
+        compose.onNodeWithText(s(UiR.string.qwen_backend_gpu)).tap()
+        eventually { current().qwenBackend == QwenBackend.GPU }
+        compose.onNodeWithText(s(UiR.string.precision_full)).tap()
+        eventually { current().gpuPrecision == GpuPrecisionChoice.FULL }
+        compose.onNodeWithText(s(UiR.string.gpu_first_start)).assertExists()
     }
 
     /** An engine's row is its choice: tapping an on-device model selects it. */

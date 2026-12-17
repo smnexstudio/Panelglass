@@ -14,8 +14,8 @@ For architectural components under test, see [ARCHITECTURE.md](ARCHITECTURE.md).
 - [Test Harness Architecture & Seams](#test-harness-architecture--seams)
 - [Unit Test Catalog by Module](#unit-test-catalog-by-module)
   - [core:model (77 tests)](#coremodel-77-tests)
-  - [core:data (102 tests)](#coredata-102-tests)
-  - [core:engine (183 tests)](#coreengine-183-tests)
+  - [core:data (103 tests)](#coredata-103-tests)
+  - [core:engine (189 tests)](#coreengine-189-tests)
   - [core:ocr (45 tests)](#coreocr-45-tests)
   - [core:render (71 tests)](#corerender-71-tests)
   - [core:pipeline (35 tests)](#corepipeline-35-tests)
@@ -37,7 +37,7 @@ For architectural components under test, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
-│  TOTAL JVM UNIT TESTS: 951 tests across 127 test classes (all passing) │
+│  TOTAL JVM UNIT TESTS: 958 tests across 127 test classes (all passing) │
 │  INSTRUMENTED TESTS:   2 on-device hardware tests                      │
 │  CODE COVERAGE (from the last 690-test run, not yet re-measured):      │
 │  56.9% Line / 41.7% Branch; logic 66.9%, Compose UI 41.8%              │
@@ -110,7 +110,7 @@ Panelglass adheres to strict testing constraints to keep unit tests deterministi
 | `CustomEndpointTest` | 18 | Custom endpoint normalization; strips `/chat/completions`; rejects insecure or credentialed URLs. |
 | `ModelSizeHintTest` | 3 | Parses small-model parameter hints (e.g. `1.5B`, `0.5B`) from model identifiers. |
 
-### core:data (102 tests)
+### core:data (103 tests)
 | Test Class | Tests | Scope & Key Behaviors Verified |
 |---|---|---|
 | `AppBackupTest` | 9 | Full JSON backup and restore round-trip; safe merging (updates matches, inserts new, deletes nothing); schema validation and size bounds. |
@@ -122,16 +122,16 @@ Panelglass adheres to strict testing constraints to keep unit tests deterministi
 | `PatchCacheTest` | 5 | Disk LRU cache round-trip; cache eviction under byte budgets; corrupted file recovery. |
 | `ReleaseInfoTest` | 11 | GitHub release JSON parser; draft/prerelease filtering; SHA-256 asset verification; path traversal protection. |
 | `AppUpdatesTest` | 20 | Update lifecycle against local server; update dialog states; APK checksum verification; daily cadence limits. |
-| `SettingsRepositoryTest` | 20 | DataStore settings persistence; Custom AI reply wait (offered choices only); language pair history; model preferences; charging-only run states. |
+| `SettingsRepositoryTest` | 21 | DataStore settings persistence; where models run (CPU default, the retired Automatic read as the CPU), GPU precision and Faster replies; Custom AI reply wait (offered choices only); language pair history; model preferences; charging-only run states. |
 | `SystemDownloadsQueueTest` | 7 | Android `DownloadManager` lifecycle wrapper; handles interrupted downloads and deduplication. |
 | `UnmigratedVersionsTest` | 2 | Graceful handling of unmigrated database versions (rebuilds clean DB without crashing). |
 | `SystemDownloadsIntegrityTest`| 5 | SHA-256 verification of downloaded models before moving to production directories. |
 | `HttpsOnlyTest` | 1 | Interceptor gating preventing cleartext network transmissions. |
 
-### core:engine (183 tests)
+### core:engine (189 tests)
 | Test Class | Tests | Scope & Key Behaviors Verified |
 |---|---|---|
-| `RegistryAndQwenTest` | 28 | Engine resolution; missing key errors; on-device prompt formatting; model switching; 5 s grace period background release. |
+| `RegistryAndQwenTest` | 34 | Engine resolution; missing key errors; on-device prompt formatting; model switching; 5 s grace period background release; the pinned, hashed model catalogue and retired files; a candidate file's thinking kept out of its reply (`withoutThinking`); the GPU on float16 everywhere but Adreno (float32); every model, Gemma 4 included, loading by Settings (backend, precision, MTP for Gemma 4 on the GPU only) and reloading when they change. |
 | `ProviderEngineTest` | 8 | MockWebServer tests for cloud engines; handles 401 unauthorized; model selection fallback. |
 | `GlossarySuggesterTest` | 12 | Glossary suggestions: lenient reply parsing; only terms the original lines hold twice or more, capped and de-duplicated, at most 15; pronoun kept as a hint only; known terms marked; input budget; one retry when unreadable, rate limit retried, missing key not. Scripted calls, invented lines. |
 | `LlmContractTest` | 17 | JSON array contract parsing; output token budget caps (`300 + 120` tokens); source-echo stripping; foreign script purge. |
@@ -243,7 +243,7 @@ Panelglass adheres to strict testing constraints to keep unit tests deterministi
 |---|---|---|
 | `SettingsViewModelTest` | 13 | Engine selection flows; API key sheets; language swapping; storage measurement. |
 | `SettingsBackupTest` | 5 | Backup & restore view model: file validation, error handling, transactional restore. |
-| `SettingsScreenTest` | 28 | Compose UI testing for settings hub and sub-pages; accessibility TalkBack labels; Studio › Background translation names the engines each pause applies to. |
+| `SettingsScreenTest` | 28 | Compose UI testing for settings hub and sub-pages; accessibility TalkBack labels; Studio › Background translation names the engines each pause applies to; GPU precision greyed on the CPU and chosen once the GPU is picked. |
 | `MarkdownLiteTest` | 6 | In-app Markdown renderer: parses headings, links, bullets, and privacy documents. |
 | `SettingsSearchTest` | 4 | In-app settings search indexing and fuzzy query matching. |
 | `EnginePickerTest` | 5 | UI test for the engine selection dialog and API key entry prompts. |
@@ -304,7 +304,8 @@ adb shell cmd package compile -m speed -f com.smnexstudio.panelglass.debug
 - [ ] **Google Translate (ML Kit):** Translates offline without network; sub-second response times.
 - [ ] **Google Gemini:** Verify direct image-crop translation mode with a valid API key.
 - [ ] **Gemma 4 E2B:** Run on an 8 GB device; verify natural dialogue flow and character pronoun accuracy.
-- [ ] **Qwen 2.5 1.5B (GPU vs CPU):** Toggle **Settings › Models & downloads › Qwen runs on**; verify execution on both OpenCL GPU and CPU backends.
+- [ ] **On-device models (GPU vs CPU):** Switch **Settings › Models & downloads › Where models run** between CPU and GPU; verify Qwen 2.5 and Gemma 4 load on both OpenCL GPU and CPU backends (`LiteRT-LM loaded on …` in the log).
+- [ ] **Every on-device model, one run:** `run-as … touch` a `files/debug-llm-compare` holding `@backends gpu cpu` and test sets (CLAUDE.md › Diagnostics), start the app, read `files/debug-llm-compare.out`: lines, timings and memory per model and backend (docs/MEMORY_USAGE.md).
 - [ ] **Custom AI:** Configure self-hosted OpenAI-compatible endpoint; confirm translation over HTTPS.
 
 ### 3. Studio Chapter Pipeline

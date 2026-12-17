@@ -183,7 +183,8 @@ Panelglass supports cloud-based and on-device translation engines.
 
 **Qwen 2.5 1.5B**
 - Runs an LLM directly on your Android device, powered by LiteRT-LM.
-- GPU acceleration when supported; runs on the CPU on phones under 6 GB of RAM (slower, far less memory).
+- Runs on the CPU by default (as fast in our tests, and far less memory); GPU acceleration if you choose it in
+  Settings › Models & downloads. Measurements per model: [docs/MEMORY_USAGE.md](docs/MEMORY_USAGE.md).
 
 **Gemma 4 E2B**
 - On-device AI translation, powered by LiteRT-LM, GPU acceleration when available.

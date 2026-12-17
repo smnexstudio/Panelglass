@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -90,21 +91,37 @@ internal fun HubRow(icon: ImageVector, key: String, title: String, subtitle: Str
     }
 }
 
-/** A row of mutually exclusive options; the current one is raised. Each option is a radio button for TalkBack. */
+/**
+ * A row of mutually exclusive options; the current one is raised. Each option is a radio button for TalkBack. A [sub]
+ * line goes under each label; a row that is not [enabled] is greyed and cannot be picked.
+ */
 @Composable
-internal fun <T> SegmentedChoice(options: List<T>, selected: T, label: @Composable (T) -> String, onPick: (T) -> Unit, modifier: Modifier = Modifier) {
+internal fun <T> SegmentedChoice(
+    options: List<T>, selected: T, label: @Composable (T) -> String, onPick: (T) -> Unit, modifier: Modifier = Modifier,
+    sub: (@Composable (T) -> String)? = null, enabled: Boolean = true,
+) {
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Tokens.Bg).padding(4.dp).selectableGroup(),
+        modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.55f).clip(RoundedCornerShape(14.dp)).background(Tokens.Bg).padding(4.dp).selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         for (o in options) {
             val on = o == selected
-            Text(
-                label(o), fontFamily = Jakarta, fontWeight = FontWeight.W700, fontSize = 14.sp, textAlign = TextAlign.Center,
-                color = if (on) Tokens.Ink else Tokens.InkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).clip(RoundedCornerShape(11.dp)).background(if (on) Tokens.Card else Color.Transparent)
-                    .selectable(selected = on, role = Role.RadioButton, onClick = { onPick(o) }).padding(vertical = 10.dp, horizontal = 6.dp),
-            )
+            val color = if (on) Tokens.Ink else Tokens.InkSoft
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(11.dp)).background(if (on) Tokens.Card else Color.Transparent)
+                    .selectable(selected = on, enabled = enabled, role = Role.RadioButton, onClick = { onPick(o) })
+                    .padding(vertical = if (sub == null) 10.dp else 7.dp, horizontal = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    label(o), fontFamily = Jakarta, fontWeight = FontWeight.W700, fontSize = 14.sp, textAlign = TextAlign.Center,
+                    color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                if (sub != null) Text(
+                    sub(o), fontWeight = FontWeight.W600, fontSize = 11.sp, textAlign = TextAlign.Center,
+                    color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
