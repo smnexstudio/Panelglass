@@ -37,6 +37,11 @@ The engine is the one you choose in **Settings › Engine & keys**. Panelglass n
 | Gemini | Small images of the text on your screen, the glossary and your translation notes | Google, under your own API key and Google's terms |
 | Custom AI | The text read on the phone (never an image), the glossary and your notes | The provider you picked (DeepSeek, xAI, OpenAI, Anthropic, OpenRouter) or the server address you entered |
 
+**Suggest from chapters** (Studio › a manga › Glossary & pronouns) is only sent when you tap it, and only to Gemini
+or Custom AI, whichever is selected: the original text and translation of that manga's translated bubbles (a few
+chapters at most, sound effects left out) and the terms already in its glossary. What comes back is shown to you, and
+nothing is saved until you add it.
+
 With Gemini or Custom AI, the provider's own privacy policy and terms apply to what you send them. Requests go
 straight from your phone to the provider, over HTTPS.
 

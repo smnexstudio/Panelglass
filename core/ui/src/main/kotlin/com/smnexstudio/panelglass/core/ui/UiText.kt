@@ -34,11 +34,8 @@ fun languageName(tag: String, locale: Locale = Locale.getDefault()): String {
 }
 
 /** An engine's name for the UI. Product names stay as they are; on-device models carry a translated "(on-device)". */
-fun EngineId.uiName(context: Context): String = when (this) {
-    EngineId.QWEN15_LOCAL -> context.getString(R.string.engine_on_device, "Qwen 2.5 1.5B")
-    EngineId.GEMMA4_LOCAL -> context.getString(R.string.engine_on_device, "Gemma 4 E2B")
-    else -> displayName
-}
+fun EngineId.uiName(context: Context): String =
+    if (isLocalLlm) context.getString(R.string.engine_on_device, displayName.removeSuffix(" (on-device)")) else displayName
 
 @Composable
 fun EngineId.uiName(): String = uiName(LocalContext.current)

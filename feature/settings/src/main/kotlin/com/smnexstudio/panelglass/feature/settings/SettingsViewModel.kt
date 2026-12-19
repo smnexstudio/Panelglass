@@ -16,6 +16,8 @@ import com.smnexstudio.panelglass.core.data.prefs.SettingsRepository
 import com.smnexstudio.panelglass.core.data.repo.HistoryRepository
 import com.smnexstudio.panelglass.core.data.repo.MangaStorage
 import com.smnexstudio.panelglass.core.data.repo.StudioRepository
+import com.smnexstudio.panelglass.core.data.repo.FontImporter
+import com.smnexstudio.panelglass.core.model.FontImportResult
 import com.smnexstudio.panelglass.core.model.Manga
 import com.smnexstudio.panelglass.core.engine.EngineRegistry
 import com.smnexstudio.panelglass.core.engine.EngineResolution
@@ -40,6 +42,7 @@ import com.smnexstudio.panelglass.core.model.EngineId
 import com.smnexstudio.panelglass.core.model.CustomEndpoint
 import com.smnexstudio.panelglass.core.model.Lang
 import com.smnexstudio.panelglass.core.model.QwenBackend
+import com.smnexstudio.panelglass.core.model.GpuPrecisionChoice
 import com.smnexstudio.panelglass.core.model.RegionItem
 import com.smnexstudio.panelglass.core.model.RegionKind
 import com.smnexstudio.panelglass.core.model.Settings
@@ -166,6 +169,7 @@ class SettingsViewModel @Inject constructor(
     private val glossary: GlossaryRepository,
     private val blockLists: BlockListUpdater,
     private val backups: AppBackup,
+    private val fontImporter: FontImporter,
 ) : ViewModel() {
     val settings: StateFlow<Settings> = repo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, Settings())
     val keys: StateFlow<Set<EngineId>> = registry.observeKeys().stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
@@ -206,9 +210,17 @@ class SettingsViewModel @Inject constructor(
 
     // ---- browsing / storage ------------------------------------------------------------------
     fun setAdBlock(v: Boolean) = viewModelScope.launch { repo.setAdBlockDefault(v) }
-    /** Takes effect at Qwen's next call: a model already loaded on the other backend is reloaded then. */
+    /**
+     * Where models run, GPU precision and Faster replies take effect at a model's next call: one loaded with another
+     * choice is reloaded then.
+     */
     fun setQwenBackend(v: QwenBackend) = viewModelScope.launch { repo.setQwenBackend(v) }
+    fun setGpuPrecision(v: GpuPrecisionChoice) = viewModelScope.launch { repo.setGpuPrecision(v) }
+    fun setFasterReplies(v: Boolean) = viewModelScope.launch { repo.setFasterReplies(v) }
+    /** Whether the GPU's Automatic precision is full on this phone (Qualcomm Adreno); else half. */
+    val gpuAutoIsFull: Boolean by lazy { DeviceMemory.gpuAutoIsFull() }
     fun setStudioOnlyWhileCharging(v: Boolean) = viewModelScope.launch { repo.setStudioOnlyWhileCharging(v) }
+    fun setStudioPauseWhenHot(v: Boolean) = viewModelScope.launch { repo.setStudioPauseWhenHot(v) }
     /** Models and language packs over Wi-Fi only; the app keeps the download code in step (`PanelglassApp`). */
     fun setDownloadWifiOnly(v: Boolean) = viewModelScope.launch { repo.setDownloadWifiOnly(v) }
 
@@ -314,8 +326,6 @@ class SettingsViewModel @Inject constructor(
     val appVersion: String get() = updates.currentVersion
     fun checkForUpdates() = updates.checkNow()
     fun setAutoUpdateCheck(v: Boolean) = viewModelScope.launch { repo.setAutoUpdateCheck(v) }
-    /** What Automatic picks on this phone (by its RAM), shown next to the choice. */
-    val qwenAutoOnCpu: Boolean = DeviceMemory.qwenOnCpu(context, QwenBackend.AUTO)
     /** The reader's font, a Studio font id; null for Auto (the target language's comic font). */
     fun setReaderFont(id: String?) = viewModelScope.launch { repo.setReaderFont(id) }
     /** Notes for the AI engines on every series. */
@@ -323,6 +333,8 @@ class SettingsViewModel @Inject constructor(
     /** The Studio's favourite fonts, shared with the reader's font picker. */
     val fontFavourites: StateFlow<List<String>> = repo.fontFavourites.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     fun toggleFontFavourite(id: String) = viewModelScope.launch { repo.toggleFontFavourite(id) }
+    /** The font picker's "Add your own font": the Studio's import, here without leaving Settings. */
+    suspend fun importFonts(uris: List<Uri>): FontImportResult = fontImporter.import(uris)
     fun setTheme(t: com.smnexstudio.panelglass.core.model.AppTheme) = viewModelScope.launch { repo.setAppTheme(t) }
     fun clearHistory() = viewModelScope.launch { history.clear() }
 
@@ -429,7 +441,7 @@ class SettingsViewModel @Inject constructor(
      * id, and for the "Custom AI" engine its server address. Completing the sheet for the engine the user was trying
      * to select completes that selection. One coroutine, so the three values land in order and never race.
      */
-    fun saveEngineConfig(id: EngineId, key: String?, model: String?, baseUrl: String? = null) {
+    fun saveEngineConfig(id: EngineId, key: String?, model: String?, baseUrl: String? = null, timeoutSec: Int? = null) {
         // Validate before changing the key, model or pending engine selection.
         val normalizedBaseUrl = if (id == EngineId.CUSTOM) {
             CustomEndpoint.normalize(baseUrl ?: return) ?: return
@@ -447,6 +459,7 @@ class SettingsViewModel @Inject constructor(
             if (key != null) registry.setKey(id, key)
             if (model != null && id.hasModel) repo.setModel(id, model)
             if (normalizedBaseUrl != null) repo.setCustomBaseUrl(normalizedBaseUrl)
+            if (id == EngineId.CUSTOM && timeoutSec != null) repo.setCustomTimeoutSec(timeoutSec)
             if (completesSelection) repo.setEngine(id)
         }
     }
@@ -538,7 +551,9 @@ class SettingsViewModel @Inject constructor(
             }
             val req = TranslateRequest(listOf(RegionItem(0, "try", RegionKind.ENCLOSED, text)), s.defaultSourceLang, s.defaultTargetLang)
             try {
-                val out = (if (engine.id.isLocalLlm) registry.translate(req) else kotlinx.coroutines.withTimeoutOrNull(tryTimeoutMs) { registry.translate(req) })
+                // Custom AI waits as long as its "Wait for a reply" setting allows, never less than any other engine.
+                val cap = if (engine.id == EngineId.CUSTOM) maxOf(tryTimeoutMs, s.customTimeoutMs) else tryTimeoutMs
+                val out = (if (engine.id.isLocalLlm) registry.translate(req) else kotlinx.coroutines.withTimeoutOrNull(cap) { registry.translate(req) })
                     ?: run {
                         _tryState.update { it.copy(running = false, failure = EngineFailure.Network(engine.id, NetworkKind.TIMEOUT)) }
                         return@launch

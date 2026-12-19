@@ -171,14 +171,15 @@ private fun settingsIndex(vm: SettingsViewModel): List<SearchHit> {
         )) +
         hits(SettingsPage.MODELS, listOf(
             pageTitle(SettingsPage.MODELS), s(UiR.string.qwen_backend), s(UiR.string.model_manga_ocr), s(UiR.string.model_lama),
-            s(UiR.string.packs_title), s(UiR.string.set_wifi_only),
+            s(UiR.string.packs_title), s(UiR.string.set_wifi_only), s(UiR.string.set_models_where), s(UiR.string.gpu_precision),
+            s(UiR.string.mtp_title),
         ) + vm.localModels.map { it.label }) +
         hits(SettingsPage.READER, listOf(
             pageTitle(SettingsPage.READER), s(UiR.string.settings_fonts), s(UiR.string.set_page_translate_into), s(UiR.string.block_ads),
             s(UiR.string.set_block_lists), s(UiR.string.settings_history), s(UiR.string.set_cache_title),
         )) +
         hits(SettingsPage.STUDIO, listOf(
-            pageTitle(SettingsPage.STUDIO), s(UiR.string.studio_only_charging), s(UiR.string.set_export_folder), s(UiR.string.set_my_fonts),
+            pageTitle(SettingsPage.STUDIO), s(UiR.string.studio_only_charging), s(UiR.string.studio_pause_hot), s(UiR.string.set_export_folder), s(UiR.string.set_my_fonts),
         )) +
         hits(SettingsPage.STORAGE, listOf(pageTitle(SettingsPage.STORAGE), s(UiR.string.settings_studio_storage), s(UiR.string.set_cache_title))) +
         hits(SettingsPage.APPEARANCE, listOf(pageTitle(SettingsPage.APPEARANCE), s(UiR.string.settings_theme), s(UiR.string.settings_app_language))) +

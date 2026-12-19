@@ -2,7 +2,8 @@
 // pushes through evaluateJavascript only (there is no JavaScript interface), so a page cannot call into the app.
 //   app → JS : __pt.sample()          {text, lang}: up to 2000 chars of visible text, and <html lang>
 //   app → JS : __pt.collect(max)      [{id, text}]: text not translated yet, on screen first, up to max chars;
-//                                     starts watching the page for new text (infinite scroll, lazy lists)
+//                                     starts watching the page for new text (infinite scroll, lazy lists) and
+//                                     for hidden text shown (menus, replies, "show more")
 //   app → JS : __pt.apply(items, pad) [{id, text}]: writes the translations in (originals kept)
 //   app → JS : __pt.restore()         puts every original back and stops watching
 (function () {
@@ -69,10 +70,15 @@
     return false;
   }
 
+  // New or changed text, and text that was there but hidden: a menu, a reply list or a "show more" opened by a
+  // class, style or attribute change adds no node, yet its text is now on screen.
   function watch() {
     if (observer || !document.body) return;
     observer = new MutationObserver(function () { dirty = true; });
-    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    observer.observe(document.body, {
+      childList: true, subtree: true, characterData: true,
+      attributes: true, attributeFilter: ['class', 'style', 'hidden', 'open', 'aria-expanded', 'aria-hidden'],
+    });
   }
 
   // Read-only and frozen: a page script cannot replace the bridge to receive the translations or feed it text.

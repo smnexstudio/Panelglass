@@ -54,6 +54,7 @@ import com.smnexstudio.panelglass.core.model.BrushMode
 import com.smnexstudio.panelglass.core.model.BrushStroke
 import com.smnexstudio.panelglass.core.model.Bubble
 import com.smnexstudio.panelglass.core.model.Pt
+import com.smnexstudio.panelglass.core.render.RotatedFit
 import com.smnexstudio.panelglass.core.ui.Jakarta
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
@@ -170,6 +171,13 @@ fun PageCanvas(
     onSfxRotate: (Float) -> Unit = {},
     /** Scales the effect by this factor (relative to the last call). */
     onSfxScale: (Float) -> Unit = {},
+    /**
+     * The selected bubble's lettering angle (degrees) while the Text tool is open on it (issue #35): a rotate handle is
+     * drawn above the bubble, turned with the text; null shows none.
+     */
+    textRotation: Float? = null,
+    /** Turns the selected bubble's lettering to this angle (degrees, already snapped). */
+    onTextRotate: (Float) -> Unit = {},
     overlay: @Composable (screenBox: (Box) -> Box?) -> Unit = {},
 ) {
     val density = LocalDensity.current
@@ -191,6 +199,8 @@ fun PageCanvas(
     val moveSfx by rememberUpdatedState(onSfxMove)
     val rotateSfx by rememberUpdatedState(onSfxRotate)
     val scaleSfx by rememberUpdatedState(onSfxScale)
+    val currentTextRotation by rememberUpdatedState(textRotation)
+    val rotateText by rememberUpdatedState(onTextRotate)
     val handleHit = with(density) { 24.dp.toPx() }
     val handleR = with(density) { 8.dp.toPx() }
     val midR = with(density) { 5.dp.toPx() }
@@ -222,6 +232,27 @@ fun PageCanvas(
         val up = (topMid - centre).let { d -> val len = d.getDistance().coerceAtLeast(1f); d / len }
         return Triple(pts, topMid + up * handleHit * 1.6f, pts[2])
     }
+
+    /**
+     * The selected bubble's text rotate handle (issue #35), on screen: the bubble's centre, the point on its top edge
+     * the line starts from, and the handle, all turned by the lettering's angle. Null when no handle is shown.
+     */
+    fun textHandle(): Triple<Offset, Offset, Offset>? {
+        val angle = currentTextRotation ?: return null
+        val t = state.transform ?: return null
+        val v = state.view ?: return null
+        val poly = shapeOf(currentSelected)?.takeIf { it.size >= 3 } ?: return null
+        val box = Box.of(poly)
+        val (cx, cy) = t.toScreen(v, (box.left + box.right) / 2f, (box.top + box.bottom) / 2f)
+        val centre = Offset(cx, cy)
+        val half = (box.bottom - box.top) / 2f * v.scale
+        val rad = Math.toRadians(angle.toDouble())
+        // Clockwise from straight up, as the lettering turns.
+        val dir = Offset(kotlin.math.sin(rad).toFloat(), -kotlin.math.cos(rad).toFloat())
+        return Triple(centre, centre + dir * half, centre + dir * (half + handleHit * 1.6f))
+    }
+
+    fun onTextHandle(p: Offset): Boolean = textHandle()?.let { (p - it.third).getDistance() <= handleHit } == true
 
     /** What a drag starting at a screen point does to the effect, if anything. */
     fun sfxGrabAt(p: Offset): SfxGrab? {
@@ -287,7 +318,7 @@ fun PageCanvas(
                 detectTapGestures(
                     onTap = { p ->
                         when (currentMode) {
-                            CanvasMode.SELECT -> onSelect(pick(p.x, p.y))
+                            CanvasMode.SELECT -> if (!onTextHandle(p)) onSelect(pick(p.x, p.y))
                             CanvasMode.SFX -> if (sfxGrabAt(p) == null) onSelect(pick(p.x, p.y))
                             CanvasMode.RESHAPE -> {
                                 val id = currentSelected
@@ -335,6 +366,7 @@ fun PageCanvas(
                     val corner = if (currentMode == CanvasMode.RESHAPE) vertexAt(start.x, start.y) else null
                     val cornerOf = currentSelected
                     val grab = if (currentMode == CanvasMode.SFX) sfxGrabAt(start) else null
+                    val turning = currentMode == CanvasMode.SELECT && onTextHandle(start)
                     var lastScale = 1f
                     var lastPos = start
                     if (brushing) state.transform?.let { t -> state.view?.let { v -> val (x, y) = t.toPage(v, start.x, start.y); liveStroke = listOf(Pt(x, y)) } }
@@ -358,7 +390,19 @@ fun PageCanvas(
                         } else if (pressed.size == 1 && !multi) {
                             val ch = pressed.first()
                             if (!moved && (ch.position - start).getDistance() > viewConfiguration.touchSlop) moved = true
-                            if (moved && grab != null) {
+                            if (moved && turning) {
+                                // The handle sits above the text: pointing straight up is 0°, clockwise positive.
+                                val poly = shapeOf(currentSelected)
+                                if (poly != null && poly.size >= 3) {
+                                    val box = Box.of(poly)
+                                    val (px, py) = t.toPage(v, ch.position.x, ch.position.y)
+                                    val cx = (box.left + box.right) / 2f
+                                    val cy = (box.top + box.bottom) / 2f
+                                    val deg = Math.toDegrees(kotlin.math.atan2((py - cy).toDouble(), (px - cx).toDouble())).toFloat() + 90f
+                                    rotateText(RotatedFit.snap(deg))
+                                }
+                                ch.consume()
+                            } else if (moved && grab != null) {
                                 val f = currentFrame
                                 if (f != null) {
                                     val (px, py) = t.toPage(v, ch.position.x, ch.position.y)
@@ -469,6 +513,12 @@ fun PageCanvas(
                     drawCircle(Color.White, handleR, Offset(x, y))
                     drawCircle(SELECTED, handleR, Offset(x, y), style = Stroke(stroke * 1.5f))
                 }
+            }
+            // The lettering's rotate handle: a line from the bubble's top edge out to a ring, turned with the text.
+            if (mode == CanvasMode.SELECT) textHandle()?.let { (_, edge, handle) ->
+                drawLine(SELECTED, edge, handle, stroke)
+                drawCircle(Color.White, handleR, handle)
+                drawCircle(SELECTED, handleR, handle, style = Stroke(stroke * 1.5f))
             }
             // The sound effect's transform box: its outline, the rotate handle above it and the scale handle at a corner.
             if (mode == CanvasMode.SFX) sfxHandles()?.let { (pts, rotate, scale) ->

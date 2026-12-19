@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import com.smnexstudio.panelglass.core.data.repo.StudioRepository
 import com.smnexstudio.panelglass.core.data.studio.StudioFiles
+import com.smnexstudio.panelglass.core.model.FontChain
 import com.smnexstudio.panelglass.core.model.Lang
 import com.smnexstudio.panelglass.core.model.StudioPage
 import com.smnexstudio.panelglass.core.model.StudioStage
@@ -57,7 +58,12 @@ class RenderedPageComposer @Inject constructor(
         try {
             // The clean layer is at the analysis resolution: full size, or 1/2ⁿ for a page over the pixel budget.
             val scale = base.width.toFloat() / pageW
-            if (content == ExportContent.TRANSLATED) renderer.draw(Canvas(base), repo.bubbleList(page.id), tgt, scale, art = base)
+            if (content == ExportContent.TRANSLATED) {
+                // The editor's Final: a bubble with no font of its own follows its page's, else its manga's.
+                val mangaFont = repo.getChapter(fresh.chapterId)?.let { repo.getManga(it.mangaId) }?.fontId
+                val bubbles = FontChain.inherit(repo.bubbleList(page.id), fresh.fontId, mangaFont)
+                renderer.draw(Canvas(base), bubbles, tgt, scale, art = base)
+            }
             return when (quality) {
                 PageQuality.PNG -> base.compress(Bitmap.CompressFormat.PNG, 100, out)
                 PageQuality.JPEG -> base.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)

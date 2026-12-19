@@ -39,7 +39,7 @@ enum class EngineId(
     ;
 
     /** An on-device LLM: one generation at a time on this device, fed in small groups of bubbles. */
-    val isLocalLlm: Boolean get() = this == QWEN15_LOCAL || this == GEMMA4_LOCAL
+    val isLocalLlm: Boolean get() = this in LOCAL_LLMS
 
     val needsKey: Boolean get() = keyRequirement == KeyRequirement.USER_KEY
 
@@ -52,6 +52,10 @@ enum class EngineId(
      */
     val readsCrops: Boolean get() = this == GEMINI
 }
+
+private val LOCAL_LLMS = setOf(
+    EngineId.QWEN15_LOCAL, EngineId.GEMMA4_LOCAL,
+)
 
 @Serializable
 enum class KeyRequirement { NONE, USER_KEY }

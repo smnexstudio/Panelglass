@@ -14,6 +14,8 @@ import com.smnexstudio.panelglass.core.model.EngineFailure
 import com.smnexstudio.panelglass.core.model.IntRect
 import com.smnexstudio.panelglass.core.model.Lang
 import com.smnexstudio.panelglass.core.model.UserFont
+import com.smnexstudio.panelglass.core.model.FontImportResult
+import android.net.Uri
 import com.smnexstudio.panelglass.core.model.SfxEdit
 import com.smnexstudio.panelglass.core.model.SfxEditMode
 import com.smnexstudio.panelglass.core.model.GlossaryEntry
@@ -93,13 +95,15 @@ class ReviewViewModel @Inject constructor(
     private val settings: SettingsRepository,
     private val glossary: GlossaryRepository,
     private val lama: LamaInpainter,
-    userFontStore: UserFontStore,
+    private val userFontStore: UserFontStore,
     handle: SavedStateHandle,
 ) : ViewModel() {
     /** Favourite fonts (ordered) and the user's fonts, for the font browser. */
     val fontFavourites: StateFlow<List<String>> = settings.fontFavourites.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val userFonts: StateFlow<List<UserFont>> = userFontStore.fonts.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     fun toggleFavourite(id: String) = viewModelScope.launch { settings.toggleFontFavourite(id) }
+    /** The font browser's "Add your own font": the same import as Settings and My fonts. */
+    suspend fun importFonts(uris: List<Uri>): FontImportResult = userFontStore.import(uris)
     /** Whether cleanup over artwork uses LaMa (else the editor suggests installing it where it matters). */
     val lamaAvailable: Boolean get() = lama.available
 
@@ -158,6 +162,32 @@ class ReviewViewModel @Inject constructor(
     /** The language the page is lettered in. */
     val target: StateFlow<Lang> = combine(chapter, manga) { c, m -> c?.language ?: m?.tgtLang ?: Lang.EN }
         .stateIn(viewModelScope, SharingStarted.Eagerly, Lang.EN)
+
+    /** The page's font and the manga's, which a bubble with none of its own follows ([FontChain]). */
+    val inheritedFonts: StateFlow<Pair<String?, String?>> = combine(page, manga) { p, m -> p?.fontId to m?.fontId }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null to null)
+
+    /**
+     * Sets the font of every bubble on this page that has none of its own (null: follow the manga's). Bubbles given a
+     * font of their own keep it. One undo step.
+     */
+    fun setPageFont(fontId: String?) = viewModelScope.launch {
+        val p = page.value ?: return@launch
+        val was = p.fontId
+        if (was == fontId) return@launch
+        repo.setPageFont(p.id, fontId)
+        record(Edit(undo = { repo.setPageFont(p.id, was) }, redo = { repo.setPageFont(p.id, fontId) }))
+    }
+
+    /** Sets the font every page of this manga follows unless it sets its own (null: the language's default). */
+    fun setMangaFont(fontId: String?) = viewModelScope.launch {
+        val m = manga.value ?: return@launch
+        val was = m.fontId
+        if (was == fontId) return@launch
+        repo.setMangaFont(m.id, fontId)
+        record(Edit(undo = { repo.setMangaFont(m.id, was) }, redo = { repo.setMangaFont(m.id, fontId) }))
+    }
 
     // ---- strokes and undo ----------------------------------------------------------------------
 
@@ -227,7 +257,10 @@ class ReviewViewModel @Inject constructor(
                     )
                 }
             }
-            combine(previewed, cleanTiles, tiles, target) { b, c, t, tgt -> Render(b, c ?: t, tgt) }
+            // A bubble with no font of its own is lettered in its page's, else its manga's (FontChain).
+            combine(previewed, cleanTiles, tiles, target, inheritedFonts) { b, c, t, tgt, f ->
+                Render(com.smnexstudio.panelglass.core.model.FontChain.inherit(b, f.first, f.second), c ?: t, tgt)
+            }
                 .debounce(RENDER_DEBOUNCE_MS)
                 .collect { r -> renderFinal(r) }
         }
@@ -328,7 +361,8 @@ class ReviewViewModel @Inject constructor(
         val tr = draftTranslation.value[id] ?: b.translatedText
         if (src == b.sourceText && tr == b.translatedText) return
         val after = b.copy(sourceText = src, translatedText = tr)
-        repo.updateBubble(after)
+        // The texts only, onto the stored row: [b] may predate a style saved a moment ago (issue #39).
+        repo.editBubble(id) { it.copy(sourceText = src, translatedText = tr) }
         if (record) record(Edit(undo = { putTexts(b) }, redo = { putTexts(after) }))
     }
 
@@ -336,7 +370,7 @@ class ReviewViewModel @Inject constructor(
     private suspend fun putTexts(b: Bubble) {
         draftSource.update { it - b.id }
         draftTranslation.update { it - b.id }
-        current(b.id)?.let { repo.updateBubble(it.copy(sourceText = b.sourceText, translatedText = b.translatedText)) }
+        repo.editBubble(b.id) { it.copy(sourceText = b.sourceText, translatedText = b.translatedText) }
     }
 
     /**
@@ -448,7 +482,15 @@ class ReviewViewModel @Inject constructor(
     private suspend fun saveStyle(id: Long) {
         val style = draftStyle.value[id] ?: return
         val b = current(id)
-        if (b != null && b.style != style) change(b, b.copy(style = style), cleanInput = false)
+        if (b != null && b.style != style) {
+            // The style only, onto the stored row: [b] may predate texts saved a moment ago, and they would go back.
+            val was = b.style
+            repo.editBubble(id) { it.copy(style = style) }
+            record(Edit(
+                undo = { repo.editBubble(id) { it.copy(style = was) } },
+                redo = { repo.editBubble(id) { it.copy(style = style) } },
+            ))
+        }
         // Dropped only if no newer change came in meanwhile.
         draftStyle.update { m -> if (m[id] == style) m - id else m }
     }
@@ -514,15 +556,17 @@ class ReviewViewModel @Inject constructor(
     /** [update] applied to every live bubble of the page, as one undo step. */
     fun setStyleForAll(update: (BubbleStyle) -> BubbleStyle) = viewModelScope.launch {
         saveStyles()
-        val before = bubbles.value.filter { !it.ignored }
+        // The rows as stored, not the list on screen: a style or text saved just now may not have reached it yet.
+        val pid = page.value?.id ?: return@launch
+        val before = repo.bubbleList(pid).filter { !it.ignored }
         val after = before.map { it.copy(style = update(it.style)) }.filterIndexed { i, b -> b.style != before[i].style }
         if (after.isEmpty()) return@launch
         val ids = after.map { it.id }.toSet()
         val was = before.filter { it.id in ids }
-        after.forEach { repo.updateBubble(it) }
+        after.forEach { b -> repo.editBubble(b.id) { it.copy(style = b.style) } }
         record(Edit(
-            undo = { was.forEach { b -> current(b.id)?.let { repo.updateBubble(it.copy(style = b.style)) } } },
-            redo = { after.forEach { b -> current(b.id)?.let { repo.updateBubble(it.copy(style = b.style)) } } },
+            undo = { was.forEach { b -> repo.editBubble(b.id) { it.copy(style = b.style) } } },
+            redo = { after.forEach { b -> repo.editBubble(b.id) { it.copy(style = b.style) } } },
         ))
     }
 

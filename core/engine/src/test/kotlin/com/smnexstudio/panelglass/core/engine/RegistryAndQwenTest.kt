@@ -28,7 +28,11 @@ import com.smnexstudio.panelglass.core.model.RegionKind
 import com.smnexstudio.panelglass.core.model.TranslateRequest
 import android.app.ActivityManager
 import com.smnexstudio.panelglass.core.engine.local.DeviceMemory
+import com.smnexstudio.panelglass.core.engine.local.GpuPrecision
+import com.smnexstudio.panelglass.core.engine.local.LoadChoice
+import com.smnexstudio.panelglass.core.model.GpuPrecisionChoice
 import com.smnexstudio.panelglass.core.model.QwenBackend
+import com.smnexstudio.panelglass.core.model.Settings
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -98,7 +102,10 @@ class RegistryAndQwenTest {
     @Test
     fun onlyGeminiGoogleCustomAndOnDeviceModelsAreOfferedAndAPlannedEngineNeverResolves() = runBlocking {
         assertEquals(
-            setOf(EngineId.QWEN15_LOCAL, EngineId.GEMMA4_LOCAL, EngineId.GEMINI, EngineId.GOOGLE, EngineId.CUSTOM),
+            setOf(
+                EngineId.QWEN15_LOCAL, EngineId.GEMMA4_LOCAL,
+                EngineId.GEMINI, EngineId.GOOGLE, EngineId.CUSTOM,
+            ),
             EngineId.entries.filter { it.offered }.toSet(),
         )
         // Selected in an older version, key and all: it says so instead of quietly becoming another engine.
@@ -278,7 +285,7 @@ class RegistryAndQwenTest {
 
     @Test
     fun everyOnDeviceModelResolvesWithoutAKey() = runBlocking {
-        for (id in listOf(EngineId.QWEN15_LOCAL, EngineId.GEMMA4_LOCAL)) {
+        for (id in LocalModel.entries.map { it.engineId }) {
             val r = registry().resolve(id)
             assertTrue("$id", r is EngineResolution.Ready && r.engine.id == id)
             assertTrue(id.isLocalLlm)
@@ -296,6 +303,8 @@ class RegistryAndQwenTest {
         val p = runner.prompts.single()
         assertEquals(LocalPrompt.system(req), p.system)
         assertEquals("0: おはよう\n1: 何で知ってんだ?", p.user)
+        // Every generation is capped by its own reply budget: reasoning a model keeps to itself cannot run on.
+        assertEquals(LocalPrompt.maxReplyTokens(req.items), p.maxReplyTokens)
     }
 
     /** The phone holds one on-device LLM: loading another releases the one in memory. */
@@ -309,6 +318,39 @@ class RegistryAndQwenTest {
         locals[LocalModel.GEMMA4].translate(TranslateRequest(items(1), Lang.JA, Lang.EN))
         assertEquals(1, a.closed)
         assertEquals(0, b.closed)
+    }
+
+    /** Every catalogue entry is pinned: a commit in its URL, a SHA-256, and a file name no retired name reuses. */
+    @Test
+    fun everyModelFileIsPinnedAndNoneIsRetired() {
+        for (m in LocalModel.entries) {
+            assertTrue(m.name, Regex("/resolve/[0-9a-f]{40}/").containsMatchIn(m.url))
+            assertTrue(m.name, Regex("^[0-9a-f]{64}$").matches(m.sha256))
+            assertTrue(m.name, m.fileName !in LocalModel.RETIRED_FILES)
+            assertTrue(m.name, m.engineId.isLocalLlm)
+        }
+        // The 2025 Qwen 2.5 file cannot run on LiteRT-LM 0.18+: it is deleted on start, not adopted.
+        assertTrue("qwen2.5-1.5b-instruct-q8.litertlm" in LocalModel.RETIRED_FILES)
+        // Qwen3 0.6B / 1.7B and LFM3 1.7B were dropped: a file of theirs left on the phone is deleted too.
+        assertTrue("qwen3-0.6b-wi4b32.litertlm" in LocalModel.RETIRED_FILES && "qwen3-1.7b-wi4b32.litertlm" in LocalModel.RETIRED_FILES)
+        assertTrue("lfm3-1.7b-mixed-int4-ekv2048.litertlm" in LocalModel.RETIRED_FILES)
+    }
+
+    @Test
+    fun aTranslationLabelBeforeTheLineIsDropped() {
+        val got = LocalPrompt.parse("0: Translation: It's raining.\n1: translation：Wait!", items(2), Lang.EN)
+        assertEquals(mapOf(0 to "It's raining.", 1 to "Wait!"), got)
+        // The format's own placeholder copied back is no translation: the line is asked again alone.
+        assertEquals(emptyMap<Int, String>(), LocalPrompt.parse("0: translation\n1: Translation", items(2), Lang.ES))
+    }
+
+    @Test
+    fun withoutThinkingKeepsOnlyTheAnswer() {
+        assertEquals("0: Hi", LocalPrompt.withoutThinking("<think>a\nb</think>\n0: Hi"))
+        assertEquals("", LocalPrompt.withoutThinking("<think>still going"))
+        assertEquals("0: Hi\n", LocalPrompt.withoutThinking("0: Hi\n<think>more"))
+        assertEquals("42", LocalPrompt.withoutThinking("17 + 25 = 42.</think>42"))
+        assertEquals("0: Hi", LocalPrompt.withoutThinking("0: Hi"))
     }
 
     /** Settings › Models › Qwen runs on applies at the next call: a runner loaded on the other backend is reloaded once. */
@@ -331,17 +373,68 @@ class RegistryAndQwenTest {
         assertEquals(QwenBackend.CPU, settings.current().qwenBackend)
     }
 
-    /** Automatic takes the CPU below a 6 GB phone (≥ 5 GiB reported); an explicit choice wins whatever the RAM. */
+    /**
+     * The CPU is the default on every phone, an 8 GB one too (on 0.20.1 it was as fast as the GPU and pinned a
+     * fraction of its memory); only an explicit GPU choice uses the GPU.
+     */
     @Test
-    fun automaticRunsQwenOnTheCpuBelowSixGb() {
+    fun theCpuIsTheDefaultOnEveryPhone() {
         val am = context.getSystemService(ActivityManager::class.java)
-        fun ram(gib: Double) = shadowOf(am).setMemoryInfo(ActivityManager.MemoryInfo().apply { totalMem = (gib * (1L shl 30)).toLong() })
-        ram(3.6)
-        assertTrue(DeviceMemory.qwenOnCpu(context, QwenBackend.AUTO))
-        assertTrue(!DeviceMemory.qwenOnCpu(context, QwenBackend.GPU))
-        ram(7.3)
-        assertTrue(!DeviceMemory.qwenOnCpu(context, QwenBackend.AUTO))
-        assertTrue(DeviceMemory.qwenOnCpu(context, QwenBackend.CPU))
+        shadowOf(am).setMemoryInfo(ActivityManager.MemoryInfo().apply { totalMem = (11.5 * (1L shl 30)).toLong() })
+        assertEquals(QwenBackend.CPU, Settings().qwenBackend)
+        assertTrue(DeviceMemory.qwenOnCpu(QwenBackend.CPU))
+        assertTrue(!DeviceMemory.qwenOnCpu(QwenBackend.GPU))
+    }
+
+    /**
+     * Every model follows Where models run, Gemma 4 included. Faster replies (MTP) only reaches a model whose file has
+     * the heads (Gemma 4), only on the GPU, only while switched on; precision is carried as chosen.
+     */
+    @Test
+    fun loadChoiceFollowsSettingsAndMtpIsGemma4OnTheGpuOnly() {
+        val cpu = Settings()
+        val gpu = Settings(qwenBackend = QwenBackend.GPU, gpuPrecision = GpuPrecisionChoice.FULL)
+        for (m in LocalModel.entries) assertEquals(m.name, LoadChoice(cpuOnly = true), DeviceMemory.loadChoice(m, cpu))
+        assertEquals(LoadChoice(false, GpuPrecisionChoice.FULL, mtp = true), DeviceMemory.loadChoice(LocalModel.GEMMA4, gpu))
+        assertEquals(LoadChoice(false, GpuPrecisionChoice.FULL, mtp = false), DeviceMemory.loadChoice(LocalModel.QWEN15, gpu))
+        assertEquals(false, DeviceMemory.loadChoice(LocalModel.GEMMA4, gpu.copy(fasterReplies = false)).mtp)
+        assertEquals(listOf(LocalModel.GEMMA4), LocalModel.entries.filter { it.mtp })
+    }
+
+    /** Gemma 4 now follows the setting too, and a changed precision or Faster replies reloads it on its next call. */
+    @Test
+    fun gemma4ReloadsWhenPrecisionOrFasterRepliesChange() = runBlocking {
+        locals.bindSettings(settings)
+        val gemma = locals[LocalModel.GEMMA4]
+        val loaded = mutableListOf<TemplateFreeRunner>()
+        gemma.runnerFactory = { TemplateFreeRunner("0: a").also { loaded += it } }
+        val req = TranslateRequest(items(1), Lang.JA, Lang.EN)
+        gemma.translate(req)
+        assertEquals(LoadChoice(cpuOnly = true), gemma.loadChoice())
+        settings.setQwenBackend(QwenBackend.GPU)
+        gemma.translate(req)
+        assertEquals(2, loaded.size)
+        settings.setGpuPrecision(GpuPrecisionChoice.HALF)
+        gemma.translate(req)
+        assertEquals(3, loaded.size)
+        settings.setFasterReplies(false)
+        gemma.translate(req)
+        gemma.translate(req)
+        assertEquals(4, loaded.size)
+        assertEquals(LoadChoice(false, GpuPrecisionChoice.HALF, mtp = false), gemma.loadChoice())
+    }
+
+    @Test
+    fun theGpuRunsFloat16EverywhereButAdreno() {
+        // Qualcomm (Adreno) by its SoC maker, or by the board platform when the maker is not set.
+        assertTrue(GpuPrecision.isQualcomm("QTI", "qcom"))
+        assertTrue(GpuPrecision.isQualcomm("Qualcomm", ""))
+        assertTrue(GpuPrecision.isQualcomm("unknown", "qcom"))
+        // MediaTek (Mali), Google Tensor, Samsung Exynos and an unreadable value: float16.
+        assertTrue(!GpuPrecision.isQualcomm("Mediatek", "mt6897"))
+        assertTrue(!GpuPrecision.isQualcomm("Google", "zuma"))
+        assertTrue(!GpuPrecision.isQualcomm("Samsung", "s5e9945"))
+        assertTrue(!GpuPrecision.isQualcomm(null, null))
     }
 
     /** Suspends inside the generation until [gate] opens, so a test can act while the model is busy. */

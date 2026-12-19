@@ -10,6 +10,7 @@ import com.smnexstudio.panelglass.core.model.BubbleFont
 import com.smnexstudio.panelglass.core.model.EngineId
 import com.smnexstudio.panelglass.core.model.Lang
 import com.smnexstudio.panelglass.core.model.QwenBackend
+import com.smnexstudio.panelglass.core.model.GpuPrecisionChoice
 import com.smnexstudio.panelglass.core.model.Settings
 import com.smnexstudio.panelglass.core.model.SfxMode
 import com.smnexstudio.panelglass.core.model.TranslationNotes
@@ -62,6 +63,18 @@ class SettingsRepositoryTest {
         assertEquals(SfxMode.SKIP, repo.current().sfxMode)
     }
 
+    /** Custom AI's "Wait for a reply" (issue #37): only the offered choices are kept; anything else reads as 50 s. */
+    @Test fun theCustomTimeoutKeepsOnlyTheOfferedChoices() = runBlocking {
+        assertEquals(50, repo.current().customTimeoutSec)
+        repo.setCustomTimeoutSec(300)
+        assertEquals(300, repo.current().customTimeoutSec)
+        assertEquals(300_000L, repo.current().resolve(null).customTimeoutMs)
+        repo.setCustomTimeoutSec(7)
+        assertEquals(50, repo.current().customTimeoutSec)
+        store.edit { it[androidx.datastore.preferences.core.intPreferencesKey("customTimeoutSec")] = 99_999 }
+        assertEquals(50, repo.current().customTimeoutSec)
+    }
+
     /** A Gemini model the provider now refuses (an old default saved as-is) resolves to the current default. */
     @Test fun aRetiredModelResolvesToTheProvidersDefault() = runBlocking {
         for (gone in Settings.RETIRED_MODELS) {
@@ -91,8 +104,27 @@ class SettingsRepositoryTest {
         raw("appTheme", "neon")
         val s = repo.current()
         assertEquals(Lang.JA, s.defaultSourceLang)
-        assertEquals(QwenBackend.AUTO, s.qwenBackend)
+        assertEquals(QwenBackend.CPU, s.qwenBackend)
         assertEquals(Settings().appTheme, s.appTheme)
+    }
+
+    /**
+     * Where models run is CPU or GPU, the CPU by default; the former Automatic (always the CPU) reads back as the CPU.
+     * GPU precision starts on Automatic and Faster replies on; both are kept as set.
+     */
+    @Test fun backendPrecisionAndFasterReplies() = runBlocking {
+        assertEquals(QwenBackend.CPU, repo.current().qwenBackend)
+        assertEquals(GpuPrecisionChoice.AUTO, repo.current().gpuPrecision)
+        assertTrue(repo.current().fasterReplies)
+        raw("qwenBackend", "AUTO")
+        assertEquals(QwenBackend.CPU, repo.current().qwenBackend, "the retired Automatic is the CPU")
+        repo.setQwenBackend(QwenBackend.GPU)
+        repo.setGpuPrecision(GpuPrecisionChoice.FULL)
+        repo.setFasterReplies(false)
+        val s = repo.current()
+        assertEquals(QwenBackend.GPU, s.qwenBackend)
+        assertEquals(GpuPrecisionChoice.FULL, s.gpuPrecision)
+        assertEquals(false, s.fasterReplies)
     }
 
     /** Notes never saved read as the default; notes the user cleared stay empty and never come back. */
@@ -120,6 +152,9 @@ class SettingsRepositoryTest {
         assertFalse(repo.current().studioOnlyWhileCharging)
         repo.setStudioOnlyWhileCharging(true)
         assertTrue(repo.current().studioOnlyWhileCharging)
+        assertTrue(repo.current().studioPauseWhenHot, "the heat pause is on until switched off")
+        repo.setStudioPauseWhenHot(false)
+        assertFalse(repo.current().studioPauseWhenHot)
         assertNull(repo.studioRunChapter())
         repo.setStudioRunChapter(42L)
         assertEquals(42L, repo.studioRunChapter())

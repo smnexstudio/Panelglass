@@ -1,6 +1,8 @@
 package com.smnexstudio.panelglass.core.engine
 
+import com.smnexstudio.panelglass.core.engine.http.HttpEngineSupport
 import com.smnexstudio.panelglass.core.engine.llm.CustomOpenAiEngine
+import com.smnexstudio.panelglass.core.engine.llm.Turn
 import com.smnexstudio.panelglass.core.model.EngineException
 import com.smnexstudio.panelglass.core.model.EngineFailure
 import com.smnexstudio.panelglass.core.model.EngineId
@@ -62,6 +64,40 @@ class CustomOpenAiEngineTest {
         val body = Json.parseToJsonElement(sent.body.readUtf8()).jsonObject
         assertEquals("my-model", body["model"]!!.jsonPrimitive.content)
         assertEquals("system", body["messages"]!!.jsonArray[0].jsonObject["role"]!!.jsonPrimitive.content)
+    }
+
+    /**
+     * Issue #37: a server at home writes a long reply for longer than the shared client's read timeout and sends nothing
+     * meanwhile. The call waits as long as "Wait for a reply" says, not the shared client's timeout.
+     */
+    @Test
+    fun aSlowServerIsWaitedForAsLongAsWaitForAReplySays() = runBlocking {
+        keys.set(EngineId.CUSTOM, "sk-custom")
+        server.enqueue(MockResponse().setBody(ok).setHeadersDelay(600, java.util.concurrent.TimeUnit.MILLISECONDS))
+        settings.setCustomBaseUrl(server.url("/v1").toString())
+        settings.setModel(EngineId.CUSTOM, "my-model")
+        settings.setCustomTimeoutSec(120)
+        val impatient = HttpEngineSupport(
+            okhttp3.OkHttpClient.Builder().readTimeout(200, java.util.concurrent.TimeUnit.MILLISECONDS).build(),
+            Json { ignoreUnknownKeys = true; isLenient = true }, httpsOnly = false,
+        )
+        val engine = CustomOpenAiEngine(impatient, keys, settings).apply { allowHttpForTests = true }
+
+        assertEquals(listOf("Hello", "Thanks"), engine.translate(req).sortedBy { it.i }.map { it.text })
+    }
+
+    @Test
+    fun aLongerReadTimeoutKeepsEveryOtherRule() {
+        val base = HttpEngineSupport(
+            okhttp3.OkHttpClient.Builder().readTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build(), Json, httpsOnly = true,
+        )
+        assertTrue(base.withReadTimeout(30_000) === base, "a shorter wait never shortens the client")
+        val slow = base.withReadTimeout(600_000)
+        assertEquals(600_000, slow.okHttp.readTimeoutMillis)
+        assertFalse(slow.okHttp.followRedirects)
+        assertEquals(base.okHttp.networkInterceptors.size, slow.okHttp.networkInterceptors.size, "HTTPS only, once")
+        assertEquals(base.okHttp.interceptors.size, slow.okHttp.interceptors.size, "reply cap, once")
+        assertTrue(base.withReadTimeout(600_000) === slow, "built once per value")
     }
 
     @Test
@@ -165,8 +201,68 @@ class CustomOpenAiEngineTest {
         assertTrue("temperature" in first)
         val second = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
         assertFalse("temperature" in second)
+        assertFalse("reasoning_effort" in second)
         // The rest of the request is the same.
         assertEquals("my-model", second["model"]!!.jsonPrimitive.content)
+
+        // The server is remembered: the next call goes out plain at once, with no refused request first.
+        server.enqueue(MockResponse().setBody(ok))
+        engine.translate(req)
+        assertEquals(3, server.requestCount)
+        assertFalse("reasoning_effort" in Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject)
+    }
+
+    @Test
+    fun aReasoningModelIsAskedNotToReason() = runBlocking {
+        keys.set(EngineId.CUSTOM, "sk-custom")
+        server.enqueue(MockResponse().setBody(ok))
+        val engine = engine()
+
+        engine.translate(req)
+
+        val body = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals("none", body["reasoning_effort"]!!.jsonPrimitive.content)
+        assertFalse("reasoning" in body)
+    }
+
+    @Test
+    fun openRouterGetsReasoningInItsOwnShape() {
+        val body = CustomOpenAiEngine.requestBody("m", "sys", listOf(Turn("user", "hi")), 500, optional = true, openRouter = true)
+        assertEquals("false", body["reasoning"]!!.jsonObject["enabled"]!!.jsonPrimitive.content)
+        assertFalse("reasoning_effort" in body)
+        val plain = CustomOpenAiEngine.requestBody("m", "sys", listOf(Turn("user", "hi")), 500, optional = false, openRouter = true)
+        assertFalse("reasoning" in plain || "temperature" in plain)
+        assertEquals(2, plain["messages"]!!.jsonArray.size)
+    }
+
+    /**
+     * A reasoning model counts its thinking against `max_tokens`. One that thought through the whole cap answers with
+     * no text and `finish_reason: "length"`: that call is made once more with room to reason.
+     */
+    @Test
+    fun aReplyCutWhileThinkingIsAskedAgainWithRoomToReason() = runBlocking {
+        keys.set(EngineId.CUSTOM, "sk-custom")
+        server.enqueue(MockResponse().setBody("""{"choices":[{"message":{"content":null,"reasoning":"Let me think."},"finish_reason":"length"}]}"""))
+        server.enqueue(MockResponse().setBody(ok))
+        val engine = engine()
+
+        assertEquals(listOf("Hello", "Thanks"), engine.translate(req).sortedBy { it.i }.map { it.text })
+        assertEquals(2, server.requestCount)
+        val first = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject["max_tokens"]!!.jsonPrimitive.content.toInt()
+        val second = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject["max_tokens"]!!.jsonPrimitive.content.toInt()
+        assertEquals(first + CustomOpenAiEngine.REASONING_ROOM, second)
+    }
+
+    @Test
+    fun anEmptyReplyThatWasNotCutIsNotAskedAgainWithMoreRoom() = runBlocking {
+        keys.set(EngineId.CUSTOM, "sk-custom")
+        server.enqueue(MockResponse().setBody("""{"choices":[{"message":{"content":""},"finish_reason":"stop"}]}"""))
+        val engine = engine()
+
+        val e = assertThrows(EngineException::class.java) { runBlocking { engine.translate(req) } }
+
+        assertTrue(e.failure is EngineFailure.Malformed)
+        assertEquals(1, server.requestCount)
     }
 
     @Test

@@ -58,6 +58,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -197,6 +198,57 @@ class ReviewSavingTest {
         scheduler.advanceTimeBy(ReviewViewModel.SAVE_DELAY_MS + 1); scheduler.runCurrent()
         assertTrue(!vm.canUndo.value)
         assertEquals("old 1", stored(b).translatedText)
+    }
+
+    /**
+     * Issue #39: a font picked while the translation is being edited. Both saves land together; each used to write the
+     * whole row from the list on screen, which did not have the other's change yet, so the font went back to Auto.
+     */
+    @Test fun aFontPickedWhileTypingIsKept() = runBlocking<Unit> {
+        val vm = vm(chapter(1))
+        val b = bubbleOf(vm)
+        vm.setStyle(b.id, b.style.copy(fontId = "sys:serif"))
+        vm.editTranslation(b.id, "typed with a font")
+        scheduler.advanceTimeBy(ReviewViewModel.SAVE_DELAY_MS + 1); scheduler.runCurrent()
+        storedBecomes(b, "typed with a font")
+        withTimeout(10_000) { while (stored(b).style.fontId == null) delay(10) }
+        delay(200) // nothing late puts the old row back
+        assertEquals("sys:serif", stored(b).style.fontId)
+        assertEquals("typed with a font", stored(b).translatedText)
+    }
+
+    /**
+     * Issue #39: a page font and a manga font, each one undo step. Bubbles with no font of their own follow them (the
+     * editor's Final and export resolve the chain); the bubble's own font stays empty, so it keeps following.
+     */
+    @Test fun pageAndMangaFontsAreSavedFollowedAndUndone() = runBlocking<Unit> {
+        val ch = chapter(1)
+        val vm = vm(ch)
+        val b = bubbleOf(vm)
+        withTimeout(10_000) { vm.page.first { it != null }; vm.manga.first { it != null } }
+        vm.setMangaFont("sys:sans").join()
+        vm.setPageFont("sys:serif").join()
+        val mangaId = repo.getChapter(ch)!!.mangaId
+        assertEquals("sys:serif", repo.getPage(b.pageId)!!.fontId)
+        assertEquals("sys:sans", repo.getManga(mangaId)!!.fontId)
+        withTimeout(10_000) { vm.inheritedFonts.first { it == ("sys:serif" to "sys:sans") } }
+        assertNull("the bubble keeps following", stored(b).style.fontId)
+
+        vm.undo().join() // the page font goes; the page follows the manga again
+        assertNull(repo.getPage(b.pageId)!!.fontId)
+        assertEquals("sys:sans", repo.getManga(mangaId)!!.fontId)
+        vm.redo().join()
+        assertEquals("sys:serif", repo.getPage(b.pageId)!!.fontId)
+    }
+
+    /** A writer holding a copy read before a font was saved (a slow balloon trace) changes its own field only. */
+    @Test fun anOlderCopyDoesNotUndoAFontSavedSince() = runBlocking<Unit> {
+        val ch = chapter(1)
+        val old = repo.bubbleList(repo.pageList(ch).single().id).single()
+        repo.editBubble(old.id) { it.copy(style = it.style.copy(fontId = "sys:serif")) }
+        repo.editBubble(old.id) { it.copy(polygon = old.polygon.map { p -> Pt(p.x + 1f, p.y) }) }
+        assertEquals("sys:serif", stored(old).style.fontId)
+        assertEquals(11f, stored(old).polygon.first().x)
     }
 
     // ---- fakes: nothing here translates or cleans ------------------------------------------------------------

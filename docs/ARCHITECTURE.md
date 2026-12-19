@@ -53,7 +53,7 @@ Every requirement maps directly to automated unit test evidence ([TESTING.md](TE
 #### 2. Translation Engines & Quality
 | ID | Functional Requirement | Test / Verification Evidence |
 |---|---|---|
-| **FR-9** | Engine selection: Google Translate (ML Kit), Gemini (API key), Qwen 2.5 1.5B, or Gemma 4 E2B. Hardware-unsupported engines are hidden. | `EnginePickerTest`, `SettingsViewModelTest`, `ProviderEngineTest` |
+| **FR-9** | Engine selection: Google Translate (ML Kit), Gemini (API key), Custom AI, or an on-device model (Qwen 2.5 1.5B, Gemma 4 E2B). Hardware-unsupported engines are hidden. | `EnginePickerTest`, `SettingsViewModelTest`, `ProviderEngineTest` |
 | **FR-10** | Missing keys or provider outages return explicit typed `EngineFailure` instances; engines never swap silently. | `RegistryAndQwenTest`, `OfflineEnginesTest`, `HttpFailureWireTest` |
 | **FR-11** | CJK language packs are pre-fetched on initial setup; other languages download on demand. | `LanguagePackStoreTest`, `GoogleTranslateEngineTest`, `StartupTasksTest` |
 | **FR-12** | Character glossaries, pronoun tracking, and translation notes apply per series and trigger cache invalidation. | `SeriesMemoryTest`, `SeriesResolverTest`, `TranslationNotesTest`, `SettingsRepositoryTest` |
@@ -102,12 +102,12 @@ Every requirement maps directly to automated unit test evidence ([TESTING.md](TE
 | ID | Non-Functional Requirement | Test / Verification Evidence |
 |---|---|---|
 | **NFR-8** | Fully offline operation when on-device models/packs are installed. | `OfflineEnginesTest`, `StudioExporterTest` |
-| **NFR-9** | Pipeline watchdogs: 50 s timeout per translate group in the reader, 240 s in Studio. Rate-limited replies are retried up to 3×, overloaded ones (HTTP 500/502/503/504/529) up to 2×, on the same engine. | `TranslationPipelineTest`, `StudioTranslatorTest`, `HttpFailureWireTest` |
+| **NFR-9** | Pipeline watchdogs: 50 s timeout per translate group in the reader, 240 s in Studio; Custom AI may raise its own cap to 10 min ("Wait for a reply"). Long text goes to a cloud engine in groups of at most 16 regions / 1,500 characters. Rate-limited replies are retried up to 3×, overloaded ones (HTTP 500/502/503/504/529) up to 2×, on the same engine. | `TranslationPipelineTest`, `StudioTranslatorTest`, `HttpFailureWireTest` |
 | **NFR-10** | Downloads survive app termination using system `DownloadManager`. | `SystemDownloadsQueueTest`; Phone verification |
 | **NFR-11** | Room database schema migrations are fully tested and backwards-compatible. | `Migration3To4Test`, `Migration4To5Test`, `UnmigratedVersionsTest` |
 | **NFR-12** | Edits auto-save within 400 ms of typing; interrupted imports leave zero partial records. | `ReviewSavingTest`, `ImportViewModelTest`, `StudioImporterTest` |
 | **NFR-13** | Main thread is never blocked: async model initialization, pre-warming, and isolated stage concurrency limits. | Code review; Phone verification |
-| **NFR-14** | One on-device LLM loaded at a time; released when UI is hidden; CPU fallback for <6 GB RAM devices. | `RegistryAndQwenTest`, `SettingsViewModelTest`; [MEMORY_USAGE.md](MEMORY_USAGE.md) |
+| **NFR-14** | One on-device LLM loaded at a time; released when UI is hidden; the CPU by default on every device. | `RegistryAndQwenTest`, `SettingsViewModelTest`; [MEMORY_USAGE.md](MEMORY_USAGE.md) |
 | **NFR-15** | Cloud tokens capped at 300+120 per bubble (max 8,192); notes capped at 500 characters. | `LlmContractTest`, `TranslationNotesTest` |
 | **NFR-16** | Compatible with Android 12+ (minSdk 31, targetSdk 35); adaptive layout above 600 dp. | `WidthClassTest`; Build config |
 
@@ -230,7 +230,8 @@ flowchart LR
 
 ### LiteRT-LM On-Device Execution
 - **GPU OpenCL Backend:** LiteRT-LM loads OpenCL dynamically. Manifest declarations (`<uses-native-library>`) ensure compatibility with Android 12+ vendor drivers.
-- **CPU Backend Fallback:** Automatically activated for Qwen on devices with less than 6 GB RAM, keeping weights memory-mapped to conserve RAM.
+- **CPU by default:** Every on-device model, Gemma 4 included, runs on the CPU unless the user picks the GPU (Settings › Models & downloads › Where models run), keeping weights memory-mapped to conserve RAM. On the GPU, GPU precision chooses the activations: Automatic is float16, except on Qualcomm Adreno GPUs, which run float32 because float16 garbles copied digits there (LiteRT-LM #4001, #4749); float32 halves the GPU's decode speed elsewhere. Half and Full force either. Faster replies turns on speculative decoding (MTP) for Gemma 4 on the GPU, the only file with the heads; a load that fails with it falls back to the plain GPU, then the CPU.
+- **Output cap:** every on-device call carries its own output cap (`ChatPrompt.maxReplyTokens` from `LocalPrompt.maxReplyTokens`), so a model that drifts stops.
 
 ---
 

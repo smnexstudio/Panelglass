@@ -34,7 +34,17 @@ class RunGateTest {
 
     @Test fun theUserFirstThenHeat() {
         assertEquals(PauseReason.USER, reason(DeviceState(severeThermal = true, online = false), user = true))
-        assertEquals(PauseReason.HOT, reason(DeviceState(severeThermal = true, batterySaver = true)))
+        assertEquals(PauseReason.HOT, reason(DeviceState(severeThermal = true, batterySaver = true), engine = qwen))
+    }
+
+    /** Issue #38: a cloud run or ML Kit is not stopped by the thermal status; only an on-device model is. */
+    @Test fun heatHoldsOnDeviceRunsOnly() {
+        val hot = DeviceState(severeThermal = true)
+        assertEquals(PauseReason.HOT, reason(hot, engine = qwen))
+        assertEquals(PauseReason.HOT, reason(hot, engine = EngineId.GEMMA4_LOCAL))
+        assertNull(reason(hot, engine = gemini))
+        assertNull(reason(hot, engine = google))
+        assertNull(RunRules.reason(hot, qwen, false, false, false, pauseWhenHot = false), "switched off in Settings")
     }
 
     /** Battery Saver and a low battery pause a run, unless the phone is charging. */
@@ -97,7 +107,7 @@ class RunGateTest {
     @Test fun heatIsWaitedOutAndReasonsFollowThePhone() = runBlocking {
         val seen = mutableListOf<PauseReason?>()
         device = DeviceState(severeThermal = true)
-        val waiting = async(Dispatchers.Default) { gate.await(gemini) { synchronized(seen) { seen += it } } }
+        val waiting = async(Dispatchers.Default) { gate.await(qwen) { synchronized(seen) { seen += it } } }
         withTimeout(5_000) { while (synchronized(seen) { seen.isEmpty() }) delay(10) }
         device = DeviceState(batterySaver = true)
         withTimeout(5_000) { while (synchronized(seen) { PauseReason.BATTERY_SAVER !in seen }) delay(10) }

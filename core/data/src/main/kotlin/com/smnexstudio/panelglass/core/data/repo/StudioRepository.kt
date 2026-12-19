@@ -152,6 +152,16 @@ class StudioRepository @Inject constructor(private val db: PanelglassDb, val fil
     suspend fun bubbleList(pageId: Long): List<Bubble> = dao.bubbles(pageId)
     suspend fun updatePage(page: StudioPage) = dao.updatePage(page)
 
+    /** The font of every bubble on the page that sets none ([com.smnexstudio.panelglass.core.model.FontChain]). */
+    suspend fun setPageFont(pageId: Long, fontId: String?) = db.withTransaction {
+        dao.page(pageId)?.let { if (it.fontId != fontId) dao.updatePage(it.copy(fontId = fontId)) }
+    }
+
+    /** The font of every page of the manga that sets none. */
+    suspend fun setMangaFont(mangaId: Long, fontId: String?) = db.withTransaction {
+        dao.manga(mangaId)?.let { if (it.fontId != fontId) dao.updateManga(it.copy(fontId = fontId)) }
+    }
+
     /**
      * Takes [stages] (and any failure) off every page of [chapterId] at once, in one transaction: a Translate again
      * marks the whole chapter to be done again before it starts, so a run cut short carries the redo on.
@@ -160,6 +170,20 @@ class StudioRepository @Inject constructor(private val db: PanelglassDb, val fil
         dao.pages(chapterId).forEach { dao.updatePage(it.copy(stages = it.stages - stages, failed = null)) }
     }
     suspend fun updateBubble(bubble: Bubble) = dao.updateBubble(bubble)
+
+    /**
+     * Changes one bubble as it is stored now: [change] gets the row read inside the transaction and returns it with
+     * only its own fields changed. A row is written whole, so a writer holding an older copy (one read before a slow
+     * balloon trace, or the editor's list before Room has re-emitted) would put back what another writer just saved:
+     * a font picked a moment earlier went back to Auto (issue #39). Returns the row written, or null when it is gone.
+     */
+    suspend fun editBubble(id: Long, change: (Bubble) -> Bubble): Bubble? = db.withTransaction {
+        val now = dao.bubble(id) ?: return@withTransaction null
+        val after = change(now)
+        if (after != now) dao.updateBubble(after)
+        after
+    }
+
     suspend fun addBubble(bubble: Bubble): Long = dao.insertBubbles(listOf(bubble.copy(id = 0))).single()
     suspend fun deleteBubble(bubble: Bubble) = dao.deleteBubble(bubble)
 

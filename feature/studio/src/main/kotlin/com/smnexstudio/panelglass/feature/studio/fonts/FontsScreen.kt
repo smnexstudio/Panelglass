@@ -1,7 +1,11 @@
 package com.smnexstudio.panelglass.feature.studio.fonts
 
+import com.smnexstudio.panelglass.core.model.FontImportResult
+import com.smnexstudio.panelglass.core.model.FontRefusal
+import com.smnexstudio.panelglass.core.ui.fonts.FONT_MIME_TYPES
 import com.smnexstudio.panelglass.core.ui.fonts.FindMoreFontsSheet
 import com.smnexstudio.panelglass.core.ui.fonts.fontFamilyOf
+import com.smnexstudio.panelglass.core.ui.fonts.fontRefusalText
 import com.smnexstudio.panelglass.core.ui.fonts.roleName
 import com.smnexstudio.panelglass.core.ui.fonts.scriptName
 import androidx.compose.ui.draw.clip
@@ -123,7 +127,7 @@ fun FontsScreen(onBack: () -> Unit, vm: FontsViewModel = hiltViewModel()) {
             if (importing) CircularProgressIndicator(Modifier.padding(end = 12.dp).width(22.dp).height(22.dp), color = Tokens.Ink, strokeWidth = 2.dp)
             else PrimaryPill(
                 "+ " + stringResource(UiR.string.studio_add_font_short).uppercase(), letterSpaced = true,
-                onClick = { pick.launch(UserFontStore.MIME_TYPES) }, modifier = Modifier.padding(end = 8.dp),
+                onClick = { pick.launch(FONT_MIME_TYPES) }, modifier = Modifier.padding(end = 8.dp),
             )
         }
         // A phone lists the fonts; a tablet or a laptop shows them as cards side by side.
@@ -208,15 +212,7 @@ private fun ImportSummary(r: FontImportResult, modifier: Modifier) {
         )
         r.refused.forEach { (name, why) ->
             Text(
-                name + ": " + stringResource(
-                    when (why) {
-                        FontRefusal.TOO_LARGE -> UiR.string.studio_font_refused_large
-                        FontRefusal.NOT_A_FONT -> UiR.string.studio_font_refused_not_font
-                        FontRefusal.UNUSABLE -> UiR.string.studio_font_refused_unusable
-                        FontRefusal.ALREADY_ADDED -> UiR.string.studio_font_refused_duplicate
-                        FontRefusal.NO_SPACE -> UiR.string.studio_storage_full
-                    },
-                ),
+                name + ": " + fontRefusalText(why),
                 style = MaterialTheme.typography.bodySmall, color = if (why == FontRefusal.ALREADY_ADDED) Tokens.InkSoft else Tokens.Error,
             )
         }

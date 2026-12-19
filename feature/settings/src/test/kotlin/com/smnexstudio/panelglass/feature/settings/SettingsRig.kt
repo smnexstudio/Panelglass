@@ -82,6 +82,10 @@ internal class SettingsRig(private val context: Context) {
                 override suspend fun updateNow(): Boolean { blockListUpdates++; return blockListsUpdate }
             },
             backup,
+            object : com.smnexstudio.panelglass.core.data.repo.FontImporter {
+                override suspend fun import(uris: List<android.net.Uri>) =
+                    com.smnexstudio.panelglass.core.model.FontImportResult(emptyList(), emptyList())
+            },
         ))
     }
 

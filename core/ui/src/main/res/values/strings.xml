@@ -46,13 +46,29 @@
     <string name="section_translation">Translation</string>
     <string name="section_browsing">Browsing</string>
     <string name="block_ads">Block ads and popups</string>
-    <string name="qwen_backend">Qwen runs on</string>
-    <string name="qwen_backend_auto">Automatic · %1$s</string>
+    <string name="qwen_backend">On-device models run on</string>
     <string name="qwen_backend_gpu">GPU</string>
     <string name="qwen_backend_cpu">CPU</string>
-    <string name="qwen_backend_auto_note">CPU on phones with less than %1$d GB of RAM, GPU otherwise</string>
-    <string name="qwen_backend_gpu_note">About 3× faster; needs about 3 GB of free memory</string>
-    <string name="qwen_backend_cpu_note">About 3× slower; needs much less memory</string>
+    <string name="set_models_where">Where models run</string>
+    <string name="backend_default">%1$s · default</string>
+    <string name="gpu_precision">GPU precision</string>
+    <string name="gpu_only">GPU only</string>
+    <string name="precision_half">Half</string>
+    <string name="precision_full">Full</string>
+    <string name="precision_auto_half">Half here</string>
+    <string name="precision_auto_full">Full here</string>
+    <string name="precision_note_cpu">Applies only when models run on the GPU. Choose GPU above to change it.</string>
+    <string name="precision_note_auto_half">Half on this phone. Full on Qualcomm Adreno GPUs, where half precision can garble copied numbers.</string>
+    <string name="precision_note_auto_full">Full on this phone: on Qualcomm Adreno GPUs, half precision can garble copied numbers.</string>
+    <string name="precision_note_half">Faster and lighter. On Qualcomm Adreno GPUs it can garble copied numbers.</string>
+    <string name="precision_note_full">About half the writing speed of Half, and more memory. Choose it if numbers come out wrong.</string>
+    <string name="gpu_first_start">The first GPU start of each model, and after changing precision or Faster replies, takes up to a minute while it is prepared for this phone. Later starts take a few seconds.</string>
+    <string name="mtp_title">Faster replies</string>
+    <string name="mtp_note_on">Guesses a few words ahead and checks them in one step. Same translations, up to %1$d%% sooner; about 200 MB more memory.</string>
+    <string name="mtp_note_off">Works only when models run on the GPU. Choose GPU under Where models run.</string>
+    <string name="precision_half_sub" translatable="false">float16</string>
+    <string name="precision_full_sub" translatable="false">float32</string>
+    <string name="mtp_badge" translatable="false">MTP</string>
 
     <!-- Library -->
     <string name="library_subtitle">Your reading list</string>
@@ -425,11 +441,12 @@
     <string name="studio_paused_reader">Paused: the reader is using the on-device model</string>
     <string name="action_pause">Pause</string>
     <string name="action_resume">Resume</string>
-    <string name="studio_only_charging">Studio runs only while charging</string>
-    <string name="studio_only_charging_note">A Studio chapter on Qwen or Gemma waits for the charger. The reader, Gemini and ML Kit are not affected.</string>
     <string name="studio_chapter_short">Ch. %1$s</string>
     <string name="studio_stage_new">Not translated</string>
     <string name="studio_font">Font</string>
+    <string name="studio_font_page">Page font</string>
+    <string name="studio_font_manga">Manga font</string>
+    <string name="studio_font_levels_note">Bubbles with no font of their own use the page font; a page with none uses the manga font. A font picked for one bubble overrides both.</string>
     <string name="studio_font_sans">Sans</string>
     <string name="studio_font_serif">Serif</string>
     <string name="studio_color_auto">Auto</string>
@@ -507,7 +524,7 @@
     <string name="studio_my_fonts">My fonts</string>
     <string name="studio_font_filter_all">All</string>
     <string name="studio_font_filter_favourites">Favourites</string>
-    <string name="studio_font_fits">Fits %1$s</string>
+    <string name="studio_font_added_no_script">%1$s was added, but it has no %2$s letters, so it is not listed.</string>
     <string name="studio_font_no_script">no %1$s</string>
     <string name="studio_add_font">+ Add font</string>
     <string name="studio_find_more_fonts">Find more fonts</string>
@@ -711,6 +728,21 @@
     <string name="memory_term_source">Original, as on the page</string>
     <string name="memory_term_target">Translation</string>
     <string name="memory_term_pronoun">Pronoun</string>
+    <string name="studio_glossary_count">Terms: %1$d</string>
+    <string name="studio_glossary_note">Names and terms every chapter keeps the same</string>
+    <string name="studio_glossary_suggest">Suggest from chapters</string>
+    <string name="studio_glossary_edit">Edit glossary</string>
+    <string name="studio_glossary_working">Reading your chapters…</string>
+    <string name="studio_glossary_nothing_translated">Translate a chapter first</string>
+    <string name="studio_glossary_needs_engine">Needs Gemini or Custom AI as the engine</string>
+    <string name="studio_suggest_title">Suggested terms</string>
+    <string name="studio_suggest_from">Chapters read: %1$d</string>
+    <string name="studio_suggest_note">Tick what to keep. Nothing is saved until you tap Add.</string>
+    <string name="studio_suggest_none">No recurring names or terms found.</string>
+    <string name="studio_suggest_seen">seen %1$d×</string>
+    <string name="studio_suggest_existing">Already in your glossary as “%1$s”</string>
+    <string name="studio_suggest_hint">The text says: %1$s. Tap it to use it.</string>
+    <string name="studio_suggest_add">Add (%1$d)</string>
     <string name="pronoun_none">None</string>
     <string name="pronoun_he">He</string>
     <string name="pronoun_she">She</string>
@@ -819,11 +851,20 @@
     <string name="set_cache_title">Translated pages cache</string>
     <string name="set_cache_note">Kept so a page you saw opens at once · %1$s</string>
     <string name="set_studio_background">Background translation</string>
-    <string name="set_studio_waits">A run also waits by itself while</string>
-    <string name="set_wait_hot">the phone is too hot</string>
-    <string name="set_wait_battery">Battery Saver is on, or the battery is below 15% without a charger</string>
-    <string name="set_wait_network">a cloud engine has no network</string>
-    <string name="set_wait_reader">the reader is using the on-device model</string>
+    <string name="set_studio_background_intro">Chapters keep translating with the app closed. A run pauses on its own and picks up where it stopped.</string>
+    <string name="set_studio_on_device">On-device models · Qwen, Gemma</string>
+    <string name="studio_only_charging">Only while charging</string>
+    <string name="studio_only_charging_note">Waits until the phone is plugged in</string>
+    <string name="studio_pause_hot">Pause when hot</string>
+    <string name="studio_pause_hot_note">Turn off if your phone says it\'s hot when it isn\'t</string>
+    <string name="set_studio_waits">Also pauses by itself</string>
+    <string name="set_wait_battery">Battery low or Battery Saver on</string>
+    <string name="set_wait_battery_note">Not while charging</string>
+    <string name="set_wait_network">No internet</string>
+    <string name="set_wait_reader">Reader is translating with an on-device model</string>
+    <string name="set_wait_all">All engines</string>
+    <string name="set_wait_cloud">Cloud</string>
+    <string name="set_wait_on_device">On-device</string>
     <string name="set_export">Export</string>
     <string name="set_export_folder">Default folder</string>
     <string name="set_export_folder_note">Each manga can pick its own</string>
@@ -855,4 +896,10 @@
     <string name="error_secure">Could not make a secure connection to %1$s</string>
     <string name="error_model_not_found">%1$s does not offer this model for your key; pick another</string>
     <string name="action_try_model">Try %1$s</string>
+    <string name="key_wait_reply">Wait for a reply</string>
+    <string name="key_wait_reply_note">How long one call may take before it counts as failed. Raise it for a slow model on your own computer.</string>
+    <string name="key_wait_seconds">%1$d s</string>
+    <string name="key_wait_minutes">%1$d min</string>
+    <string name="studio_rotation_note">Turns the lettering inside its bubble.</string>
+    <string name="studio_rotation_reset">Reset rotation</string>
 </resources>

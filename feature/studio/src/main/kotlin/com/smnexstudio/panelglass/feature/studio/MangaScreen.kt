@@ -70,6 +70,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.smnexstudio.panelglass.core.data.db.ChapterSummary
 import com.smnexstudio.panelglass.core.data.repo.StudioRepository
+import com.smnexstudio.panelglass.core.data.prefs.SettingsRepository
+import com.smnexstudio.panelglass.core.data.repo.GlossaryRepository
+import com.smnexstudio.panelglass.core.engine.llm.GlossarySuggester
+import com.smnexstudio.panelglass.core.model.GlossaryEntry
+import com.smnexstudio.panelglass.core.ui.SeriesMemorySheet
+import com.smnexstudio.panelglass.feature.studio.glossary.GlossaryCard
+import com.smnexstudio.panelglass.feature.studio.glossary.GlossarySuggestions
+import com.smnexstudio.panelglass.feature.studio.glossary.SuggestSheet
+import com.smnexstudio.panelglass.feature.studio.glossary.SuggestState
+import com.smnexstudio.panelglass.feature.studio.translate.StudioTranslator
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.map
 import com.smnexstudio.panelglass.core.model.Chapter
 import com.smnexstudio.panelglass.core.model.Manga
 import com.smnexstudio.panelglass.core.model.StudioPage
@@ -107,9 +119,47 @@ data class MangaCover(val file: File?, val custom: Boolean)
 class MangaViewModel @Inject constructor(
     private val repo: StudioRepository,
     val covers: Covers,
+    private val glossary: GlossaryRepository,
+    private val suggestions: GlossarySuggestions,
+    settings: SettingsRepository,
     handle: SavedStateHandle,
 ) : ViewModel() {
     val mangaId: Long = handle.get<String>("id")?.toLongOrNull() ?: 0L
+    private val seriesKey = StudioTranslator.seriesKey(mangaId)
+
+    /** The manga's glossary, the same one its translations use. */
+    val terms: StateFlow<List<GlossaryEntry>> = glossary.observe(seriesKey).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val seriesNotes: StateFlow<String> = glossary.observeNotes(seriesKey).map { it.orEmpty() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
+
+    /** Whether the selected engine can suggest terms (Gemini or Custom AI). */
+    val canSuggest: StateFlow<Boolean> = settings.settings.map { it.engineId in GlossarySuggester.ENGINES }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    val suggestState = MutableStateFlow<SuggestState>(SuggestState.Idle)
+    private var suggesting: Job? = null
+
+    fun saveTerm(e: GlossaryEntry) = viewModelScope.launch { glossary.upsert(e.copy(seriesKey = seriesKey)) }
+    fun deleteTerm(e: GlossaryEntry) = viewModelScope.launch { glossary.delete(e) }
+    fun saveSeriesNotes(text: String) = viewModelScope.launch { glossary.setNotes(seriesKey, text) }
+
+    /** One suggestion call; a second tap while it runs does nothing. */
+    fun suggest() {
+        if (suggesting?.isActive == true) return
+        suggestState.value = SuggestState.Working
+        suggesting = viewModelScope.launch { suggestState.value = suggestions.suggest(mangaId) }
+    }
+
+    /** Stops a call in progress, or closes the review. */
+    fun closeSuggestions() {
+        suggesting?.cancel()
+        suggestState.value = SuggestState.Idle
+    }
+
+    fun addSuggested(chosen: List<GlossaryEntry>) = viewModelScope.launch {
+        suggestions.add(mangaId, chosen)
+        suggestState.value = SuggestState.Idle
+    }
 
     val manga: StateFlow<Manga?> = repo.manga(mangaId).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -192,6 +242,11 @@ fun MangaScreen(
     var editingChapter by remember { mutableStateOf<Chapter?>(null) }
     var movingChapter by remember { mutableStateOf<Chapter?>(null) }
     var deletingChapter by remember { mutableStateOf<Chapter?>(null) }
+    val terms by vm.terms.collectAsStateWithLifecycle()
+    val seriesNotes by vm.seriesNotes.collectAsStateWithLifecycle()
+    val canSuggest by vm.canSuggest.collectAsStateWithLifecycle()
+    val suggestState by vm.suggestState.collectAsStateWithLifecycle()
+    var editingGlossary by remember { mutableStateOf(false) }
     val m = manga ?: return
 
     val grid = rememberLazyGridState()
@@ -212,6 +267,10 @@ fun MangaScreen(
             if (m.genres.isNotBlank()) Genres(m.genres)
             Stats(chapters.size, pages, reviewed)
             SummaryCard(m, onEdit = { editing = true }, onChangeCover = { changingCover = true })
+            GlossaryCard(
+                terms = terms.size, canSuggest = canSuggest, state = suggestState,
+                onEdit = { editingGlossary = true }, onSuggest = vm::suggest,
+            )
             if (coverFailed) Text(
                 stringResource(UiR.string.studio_cover_failed), style = MaterialTheme.typography.bodySmall, color = Tokens.Error,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
@@ -267,6 +326,14 @@ fun MangaScreen(
                 onDismiss = { changingCover = false },
             )
         }
+    }
+    if (editingGlossary) SeriesMemorySheet(
+        scope = m.title, terms = terms, notes = seriesNotes,
+        onSaveTerm = vm::saveTerm, onDeleteTerm = vm::deleteTerm, onNotes = vm::saveSeriesNotes,
+        onDismiss = { editingGlossary = false },
+    )
+    (suggestState as? SuggestState.Ready)?.let { ready ->
+        SuggestSheet(ready, onAdd = vm::addSuggested, onDismiss = vm::closeSuggestions)
     }
     if (editing) MangaSheet(m, stringResource(UiR.string.studio_edit_manga), onDismiss = { editing = false }) { edited, _ -> editing = false; vm.save(edited) }
     if (choosingSource) ImportSourceSheet(onPick = { onImport(it, m.id) }, onDismiss = { choosingSource = false })

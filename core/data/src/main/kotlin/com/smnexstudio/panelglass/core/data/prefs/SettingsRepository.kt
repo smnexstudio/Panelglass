@@ -14,6 +14,7 @@ import com.smnexstudio.panelglass.core.model.EngineId
 import com.smnexstudio.panelglass.core.model.FreeTextMode
 import com.smnexstudio.panelglass.core.model.Lang
 import com.smnexstudio.panelglass.core.model.QwenBackend
+import com.smnexstudio.panelglass.core.model.GpuPrecisionChoice
 import com.smnexstudio.panelglass.core.model.Settings
 import com.smnexstudio.panelglass.core.model.SfxMode
 import com.smnexstudio.panelglass.core.model.TranslationNotes
@@ -56,6 +57,8 @@ class SettingsRepository @Inject constructor(
         val studioExportContent = stringPreferencesKey("studioExportContent")
         val fontFavourites = stringPreferencesKey("fontFavourites")
         val qwenBackend = stringPreferencesKey("qwenBackend")
+        val gpuPrecision = stringPreferencesKey("gpuPrecision")
+        val fasterReplies = booleanPreferencesKey("fasterReplies")
         val automaticPacks = booleanPreferencesKey("automaticPacksDone")
         val automaticModels = booleanPreferencesKey("automaticModelsDone")
         val notificationsAsked = booleanPreferencesKey("notificationsAsked")
@@ -65,10 +68,13 @@ class SettingsRepository @Inject constructor(
         val updateCheckedAt = longPreferencesKey("updateCheckedAt")
         val autoUpdateCheck = booleanPreferencesKey("autoUpdateCheck")
         val studioOnlyWhileCharging = booleanPreferencesKey("studioOnlyWhileCharging")
+        val studioPauseWhenHot = booleanPreferencesKey("studioPauseWhenHot")
         val studioExportFolder = stringPreferencesKey("studioExportFolder")
         val studioRunChapter = longPreferencesKey("studioRunChapter")
         /** The user's own OpenAI-compatible server for the "Custom AI" engine; an address, not a secret. */
         val customBaseUrl = stringPreferencesKey("customBaseUrl")
+        /** Seconds one Custom AI call may take ([Settings.customTimeoutSec]). */
+        val customTimeout = intPreferencesKey("customTimeoutSec")
         /** The language pairs last set in Settings, newest first (`JA>EN KO>EN`). */
         val recentPairs = stringPreferencesKey("recentPairs")
         /** When From or To was last changed alone ([setSource] / [setTarget]). */
@@ -97,13 +103,18 @@ class SettingsRepository @Inject constructor(
             translateOnOpen = p[K.translateOnOpen] ?: d.translateOnOpen,
             blockListUpdatedAt = p[K.blockListUpdatedAt] ?: d.blockListUpdatedAt,
             appTheme = p[K.theme]?.let { AppTheme.fromId(it) } ?: d.appTheme,
+            // The former "AUTO" (always the CPU) is no longer a choice: it reads back as the default, the CPU.
             qwenBackend = p[K.qwenBackend]?.let { enumOrNull<QwenBackend>(it) } ?: d.qwenBackend,
+            gpuPrecision = p[K.gpuPrecision]?.let { enumOrNull<GpuPrecisionChoice>(it) } ?: d.gpuPrecision,
+            fasterReplies = p[K.fasterReplies] ?: d.fasterReplies,
             translationNotes = p[K.translationNotes] ?: d.translationNotes,
             autoUpdateCheck = p[K.autoUpdateCheck] ?: d.autoUpdateCheck,
             studioOnlyWhileCharging = p[K.studioOnlyWhileCharging] ?: d.studioOnlyWhileCharging,
+            studioPauseWhenHot = p[K.studioPauseWhenHot] ?: d.studioPauseWhenHot,
             studioExportFolder = p[K.studioExportFolder]?.takeIf { it.isNotBlank() },
             downloadWifiOnly = p[K.downloadWifiOnly] ?: d.downloadWifiOnly,
             customBaseUrl = p[K.customBaseUrl] ?: d.customBaseUrl,
+            customTimeoutSec = Settings.customTimeoutOf(p[K.customTimeout]),
         )
     }
 
@@ -172,6 +183,8 @@ class SettingsRepository @Inject constructor(
     suspend fun setBlockListUpdatedAt(v: Long) { dataStore.edit { it[K.blockListUpdatedAt] = v } }
     suspend fun setAppTheme(v: AppTheme) { dataStore.edit { it[K.theme] = v.id } }
     suspend fun setQwenBackend(v: QwenBackend) { dataStore.edit { it[K.qwenBackend] = v.name } }
+    suspend fun setGpuPrecision(v: GpuPrecisionChoice) { dataStore.edit { it[K.gpuPrecision] = v.name } }
+    suspend fun setFasterReplies(v: Boolean) { dataStore.edit { it[K.fasterReplies] = v } }
     /** When GitHub was last asked for a newer release (the daily check). */
     suspend fun updateCheckedAt(): Long = dataStore.data.first()[K.updateCheckedAt] ?: 0L
     suspend fun setUpdateCheckedAt(v: Long) { dataStore.edit { it[K.updateCheckedAt] = v } }
@@ -198,6 +211,7 @@ class SettingsRepository @Inject constructor(
     suspend fun setStudioExportQuality(name: String) { dataStore.edit { it[K.studioExportQuality] = name } }
 
     suspend fun setStudioOnlyWhileCharging(v: Boolean) { dataStore.edit { it[K.studioOnlyWhileCharging] = v } }
+    suspend fun setStudioPauseWhenHot(v: Boolean) { dataStore.edit { it[K.studioPauseWhenHot] = v } }
 
     /** The Studio's default export folder (a persisted tree URI); null goes back to `Download/Panelglass`. */
     suspend fun setStudioExportFolder(uri: String?) {
@@ -276,6 +290,11 @@ class SettingsRepository @Inject constructor(
      */
     suspend fun setCustomBaseUrl(v: String) {
         dataStore.edit { p -> v.trim().let { if (it.isEmpty()) p.remove(K.customBaseUrl) else p[K.customBaseUrl] = it } }
+    }
+
+    /** How long one Custom AI call may take; a value outside [Settings.CUSTOM_TIMEOUTS] reads back as the default. */
+    suspend fun setCustomTimeoutSec(v: Int) {
+        dataStore.edit { it[K.customTimeout] = Settings.customTimeoutOf(v) }
     }
 
     private inline fun <reified T : Enum<T>> enumOrNull(name: String): T? =

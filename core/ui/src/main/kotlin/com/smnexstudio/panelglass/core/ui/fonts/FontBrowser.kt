@@ -3,6 +3,13 @@ package com.smnexstudio.panelglass.core.ui.fonts
 import com.smnexstudio.panelglass.core.ui.verticalScrollbar
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.rememberCoroutineScope
+import com.smnexstudio.panelglass.core.model.FontImportResult
+import com.smnexstudio.panelglass.core.model.FontRefusal
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -75,21 +82,51 @@ import com.smnexstudio.panelglass.core.ui.Jakarta
 import com.smnexstudio.panelglass.core.ui.StickerDialog
 import com.smnexstudio.panelglass.core.ui.TextAction
 import com.smnexstudio.panelglass.core.ui.Tokens
-import com.smnexstudio.panelglass.core.ui.uiName
 import com.smnexstudio.panelglass.core.ui.R as UiR
 
 /**
  * What the font browser needs from the screen: the favourites (ordered) and a way to star one, a key that changes when
- * the user's fonts change (so the lists are read again), and the way to the My fonts screen.
+ * the user's fonts change (so the lists are read again), and [onAdd], which adds picked font files (the app's
+ * `FontImporter`, the same in Settings and in the Studio) and says what it added and refused.
  */
 class FontChoices(
     val favourites: List<String>,
     val userFontsKey: Any?,
     val onFavourite: (String) -> Unit,
-    val onManage: () -> Unit,
+    val onAdd: suspend (List<Uri>) -> FontImportResult,
 )
 
+/** What the font picker offers; the signature decides, so a font a file manager types as binary is accepted too. */
+val FONT_MIME_TYPES = arrayOf(
+    "font/ttf", "font/otf", "font/collection", "font/sfnt", "application/x-font-ttf", "application/x-font-otf",
+    "application/font-sfnt", "application/vnd.ms-opentype", "application/octet-stream",
+)
+
+/** Why a picked font file was not added, in words. */
+@Composable
+fun fontRefusalText(why: FontRefusal): String = stringResource(
+    when (why) {
+        FontRefusal.TOO_LARGE -> UiR.string.studio_font_refused_large
+        FontRefusal.NOT_A_FONT -> UiR.string.studio_font_refused_not_font
+        FontRefusal.UNUSABLE -> UiR.string.studio_font_refused_unusable
+        FontRefusal.ALREADY_ADDED -> UiR.string.studio_font_refused_duplicate
+        FontRefusal.NO_SPACE -> UiR.string.studio_storage_full
+    },
+)
+
+/**
+ * What an empty font choice follows: [label] names the level ("Page font", "Manga font") and [fontId] is the font it
+ * resolves to there. Without one, an empty choice is Auto (the target language's default).
+ */
+data class FollowedFont(val label: String, val fontId: String)
+
 private enum class FontFilter { ALL, DIALOGUE, SFX, CAPTION, FAVOURITES, MINE }
+
+/** What "Add your own font" says under the list: a font added that cannot draw the target language, or a file refused. */
+private sealed interface AddNote {
+    data class NoScript(val name: String) : AddNote
+    data class Refused(val name: String, val why: FontRefusal) : AddNote
+}
 
 /** A font's name in the UI: the phone's own fonts are named in the UI language. */
 @Composable
@@ -136,10 +173,13 @@ fun fontFamilyOf(id: String?, tgt: Lang, role: FontRole = FontRole.DIALOGUE): Fo
  * language, or "Font removed · using <default>" when its font was deleted. A tap opens the browser.
  */
 @Composable
-fun FontField(fontId: String?, tgt: Lang, role: FontRole, onClick: () -> Unit) {
-    val entry = StudioFonts.find(fontId)
+fun FontField(fontId: String?, tgt: Lang, role: FontRole, follows: FollowedFont? = null, onClick: () -> Unit) {
+    // An empty choice follows the next level when there is one ("Page font · Amiri"), else the language's default.
+    val followed = follows?.let { StudioFonts.find(it.fontId) }
+    val entry = StudioFonts.find(fontId) ?: if (fontId == null) followed else null
     val default = StudioFonts.find(StudioFonts.defaultFor(tgt, role))
     val label = when {
+        fontId == null && follows != null -> follows.label + " · " + (followed?.let { fontName(it) } ?: default?.let { fontName(it) } ?: "")
         fontId == null -> stringResource(UiR.string.studio_color_auto) + " · " + (default?.let { fontName(it) } ?: "")
         entry == null -> stringResource(UiR.string.studio_font_removed, default?.let { fontName(it) } ?: "")
         else -> fontName(entry)
@@ -158,30 +198,52 @@ fun FontField(fontId: String?, tgt: Lang, role: FontRole, onClick: () -> Unit) {
 }
 
 /**
- * Every font, searchable (name, tags, role, script names; case and accents ignored), filtered by role, favourites or
- * the user's own, and by default only those that draw [tgt]'s script. Favourites come first, then the user's fonts,
- * then the core set by role, then the phone's own. Each row shows its name and a sample line in its face; the star
- * adds or removes a favourite, a long press shows the font's details. A tap applies it at once (the page shows it).
+ * The fonts that draw [tgt]'s script (issue #39: one that cannot would letter in the phone's sans), searchable (name,
+ * tags, role, script names; case and accents ignored), filtered by role, favourites or the user's own. The font now
+ * chosen stays listed even when it cannot draw [tgt], marked so, so the choice never vanishes unexplained. Favourites
+ * come first, then the user's fonts, then the core set by role, then the phone's own. Each row shows its name and a
+ * sample line in its face; the star adds or removes a favourite, a long press shows the font's details. A tap applies
+ * it at once (the page shows it). "Add your own font" picks font files and adds them here ([FontChoices.onAdd]); one
+ * that draws [tgt] is chosen at once, one that does not is named with the reason it is not listed.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FontBrowser(
     fontId: String?, tgt: Lang, role: FontRole, choices: FontChoices,
-    onFont: (String?) -> Unit, onBack: () -> Unit,
+    onFont: (String?) -> Unit, onBack: () -> Unit, follows: FollowedFont? = null,
 ) {
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(if (role == FontRole.SFX) FontFilter.SFX else FontFilter.ALL) }
-    var fitsOnly by remember { mutableStateOf(true) }
     var details by remember { mutableStateOf<FontEntry?>(null) }
     var findMore by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
+    var addNotes by remember { mutableStateOf<List<AddNote>>(emptyList()) }
+    // Bumped after an import, so the list is read again even where the screen has no key for the user's fonts.
+    var addedCount by remember { mutableStateOf(0) }
     val focus = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            adding = true
+            val result = try { choices.onAdd(uris) } finally { adding = false }
+            addedCount++
+            val usable = result.added.firstOrNull { f -> StudioFonts.scriptOf(tgt) in f.scripts }
+            addNotes = result.added.filter { it !== usable && StudioFonts.scriptOf(tgt) !in it.scripts }.map { AddNote.NoScript(it.displayName) } +
+                result.refused.map { (name, why) -> AddNote.Refused(name, why) }
+            // A font that letters the target language is what the user came for: choose it, as a tap on its row would.
+            if (usable != null && addNotes.isEmpty()) { onFont(usable.id); onBack() }
+            else if (usable != null) onFont(usable.id)
+        }
+    }
 
     val roleNames = FontRole.entries.associateWith { roleName(it) }
     val scriptNames = StudioFonts.SCRIPTS.associateWith { scriptName(it) }
-    val names = (StudioFonts.entries).associate { it.id to fontName(it) }
-    val all = remember(choices.userFontsKey) { StudioFonts.entries }
+    val all = remember(choices.userFontsKey, addedCount) { StudioFonts.entries }
+    val names = all.associate { it.id to fontName(it) }
+    val chosen = StudioFonts.find(fontId)?.id
     val shown = all.filter { f ->
-        (!fitsOnly || StudioFonts.fits(f, tgt)) &&
+        (StudioFonts.fits(f, tgt) || f.id == chosen) &&
             when (filter) {
                 FontFilter.ALL -> true
                 FontFilter.DIALOGUE -> f.role == FontRole.DIALOGUE
@@ -241,8 +303,6 @@ fun FontBrowser(
                 FontFilter.MINE to stringResource(UiR.string.studio_my_fonts),
             )
             FontFilter.entries.forEach { f -> FilterChip(labels.getValue(f), filter == f) { filter = f } }
-            // "Fits Japanese" is a switch, not one of the filters: it narrows whichever filter is on.
-            FilterChip(stringResource(UiR.string.studio_font_fits, tgt.uiName()), fitsOnly, outlined = true) { fitsOnly = !fitsOnly }
         }
         Text(
             pluralStringResource(UiR.plurals.studio_font_count, shown.size, shown.size), fontFamily = Jakarta, fontSize = 12.sp,
@@ -250,10 +310,12 @@ fun FontBrowser(
         )
         LazyColumn(Modifier.fillMaxWidth().height(FONT_ROW * visibleRows).verticalScrollbar(list), state = list) {
             if (query.isEmpty() && filter == FontFilter.ALL) item(key = "auto") {
+                // The empty choice: follow the page or manga font when there is one, else Auto.
+                val followedId = follows?.fontId?.takeIf { StudioFonts.find(it) != null } ?: StudioFonts.defaultFor(tgt, role)
                 FontRow(
-                    stringResource(UiR.string.studio_color_auto), StudioFonts.defaultFor(tgt, role), tgt, role, selected = fontId == null,
+                    follows?.label ?: stringResource(UiR.string.studio_color_auto), followedId, tgt, role, selected = fontId == null,
                     fits = true, starred = null, onStar = {}, onClick = { onFont(null); onBack() }, onLong = {},
-                    note = StudioFonts.find(StudioFonts.defaultFor(tgt, role))?.let { fontName(it) },
+                    note = StudioFonts.find(followedId)?.let { fontName(it) },
                 )
             }
             items(shown, key = { it.id }) { f ->
@@ -271,13 +333,26 @@ fun FontBrowser(
                 )
             }
         }
+        addNotes.forEach { note ->
+            Text(
+                when (note) {
+                    is AddNote.NoScript -> stringResource(UiR.string.studio_font_added_no_script, note.name, scriptName(StudioFonts.scriptOf(tgt)))
+                    is AddNote.Refused -> note.name + ": " + fontRefusalText(note.why)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (note is AddNote.Refused && note.why == FontRefusal.ALREADY_ADDED) Tokens.InkSoft else Tokens.Error,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(
-                Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).dashedBorder(Tokens.YellowDeep, 14.dp).clickable(onClick = choices.onManage)
+                Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).dashedBorder(Tokens.YellowDeep, 14.dp)
+                    .clickable(enabled = !adding) { addNotes = emptyList(); pick.launch(FONT_MIME_TYPES) }
                     .padding(horizontal = 12.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.Add, null, tint = Tokens.Ink, modifier = Modifier.size(18.dp))
+                if (adding) CircularProgressIndicator(Modifier.size(18.dp), color = Tokens.Ink, strokeWidth = 2.dp)
+                else Icon(Icons.Filled.Add, null, tint = Tokens.Ink, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
                     stringResource(UiR.string.studio_add_own_font), fontFamily = Jakarta, fontWeight = FontWeight.W700, fontSize = 14.sp,
@@ -300,10 +375,11 @@ fun fontBrowserInSheet(): Boolean = LocalConfiguration.current.screenWidthDp < 6
 @Composable
 fun FontBrowserSheet(
     fontId: String?, tgt: Lang, role: FontRole, choices: FontChoices, onFont: (String?) -> Unit, onDismiss: () -> Unit,
+    follows: FollowedFont? = null,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Tokens.Card, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 20.dp)) {
-            FontBrowser(fontId, tgt, role, choices, onFont, onBack = onDismiss)
+            FontBrowser(fontId, tgt, role, choices, onFont, onBack = onDismiss, follows = follows)
         }
     }
 }

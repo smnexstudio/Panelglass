@@ -21,6 +21,8 @@ data class TranslateConfig(
     val contextMode: ContextMode = ContextMode.BATCHED,
     /** The user's notes for the AI engines: Settings' notes until the pipeline adds the series' ([TranslationNotes]). */
     val notes: String = "",
+    /** How long one Custom AI call may run ([Settings.customTimeoutSec]); other engines keep the pipeline's own cap. */
+    val customTimeoutMs: Long = Settings.DEFAULT_CUSTOM_TIMEOUT_SEC * 1000L,
 )
 
 /** Where the pipeline gets its pixels: a platform bitmap (the reader's viewport snapshot) the pipeline module unwraps. */

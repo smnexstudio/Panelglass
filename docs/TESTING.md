@@ -13,15 +13,15 @@ For architectural components under test, see [ARCHITECTURE.md](ARCHITECTURE.md).
 - [CI Reporting & Pull Request Integration](#ci-reporting--pull-request-integration)
 - [Test Harness Architecture & Seams](#test-harness-architecture--seams)
 - [Unit Test Catalog by Module](#unit-test-catalog-by-module)
-  - [core:model (73 tests)](#coremodel-73-tests)
-  - [core:data (100 tests)](#coredata-100-tests)
-  - [core:engine (151 tests)](#coreengine-151-tests)
+  - [core:model (77 tests)](#coremodel-77-tests)
+  - [core:data (103 tests)](#coredata-103-tests)
+  - [core:engine (193 tests)](#coreengine-193-tests)
   - [core:ocr (45 tests)](#coreocr-45-tests)
-  - [core:render (62 tests)](#corerender-62-tests)
-  - [core:pipeline (27 tests)](#corepipeline-27-tests)
+  - [core:render (71 tests)](#corerender-71-tests)
+  - [core:pipeline (35 tests)](#corepipeline-35-tests)
   - [feature:browser (67 tests)](#featurebrowser-67-tests)
-  - [feature:studio (241 tests)](#featurestudio-241-tests)
-  - [feature:settings (58 tests)](#featuresettings-58-tests)
+  - [feature:studio (254 tests)](#featurestudio-254-tests)
+  - [feature:settings (62 tests)](#featuresettings-62-tests)
   - [feature:library (16 tests)](#featurelibrary-16-tests)
   - [app (21 tests)](#app-21-tests)
   - [core:ui (18 tests)](#coreui-18-tests)
@@ -37,7 +37,7 @@ For architectural components under test, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
-│  TOTAL JVM UNIT TESTS: 879 tests across 118 test classes (all passing) │
+│  TOTAL JVM UNIT TESTS: 962 tests across 127 test classes (all passing) │
 │  INSTRUMENTED TESTS:   2 on-device hardware tests                      │
 │  CODE COVERAGE (from the last 690-test run, not yet re-measured):      │
 │  56.9% Line / 41.7% Branch; logic 66.9%, Compose UI 41.8%              │
@@ -93,10 +93,11 @@ Panelglass adheres to strict testing constraints to keep unit tests deterministi
 
 ## Unit Test Catalog by Module
 
-### core:model (73 tests)
+### core:model (77 tests)
 | Test Class | Tests | Scope & Key Behaviors Verified |
 |---|---|---|
 | `BubbleFontTest` | 4 | Font identifier serialization; migration of legacy font names; Studio catalog ID mapping. |
+| `FontChainTest` | 4 | Studio lettering font (issue #39): bubble's own, else the page's, else the manga's, else the language default; sound effects keep their own. |
 | `ComicInfoTest` | 12 | Full `ComicInfo.xml` round-trip; Mihon publishing status tags; CDATA/XML entity sanitization; linear parsing of malformed 256 KB inputs. |
 | `StageInvalidationTest` | 2 | Polygon reshaping and brush strokes invalidate cleaned art layers without resetting translated text. |
 | `NaturalSortTest` | 6 | Natural filename sorting (`2` before `10`, `p9` before `p10`, numeric runs longer than `Long.MAX_VALUE`). |
@@ -109,32 +110,34 @@ Panelglass adheres to strict testing constraints to keep unit tests deterministi
 | `CustomEndpointTest` | 18 | Custom endpoint normalization; strips `/chat/completions`; rejects insecure or credentialed URLs. |
 | `ModelSizeHintTest` | 3 | Parses small-model parameter hints (e.g. `1.5B`, `0.5B`) from model identifiers. |
 
-### core:data (100 tests)
+### core:data (103 tests)
 | Test Class | Tests | Scope & Key Behaviors Verified |
 |---|---|---|
 | `AppBackupTest` | 9 | Full JSON backup and restore round-trip; safe merging (updates matches, inserts new, deletes nothing); schema validation and size bounds. |
 | `Migration3To4Test` | 2 | Database migration from v3 to v4: preserves sites, history, glossary; drops legacy OCR caches. |
 | `Migration4To5Test` | 2 | Database migration from v4 to v5: adds pronoun fields to glossary entries; creates series notes table. |
+| `Migration5To6Test` | 1 | Database migration from v5 to v6: Studio manga and pages keep their rows and gain an empty lettering font (issue #39). |
 | `RetiredSfxModeTest` | 3 | Backward-compatibility migration of retired Gloss/Overlay SFX modes to Replace mode. |
 | `StudioDaoTest` | 14 | Room operations for Studio library: chapter numbering, page reordering, cascade deletion of image files, orphan sweeps. |
 | `PatchCacheTest` | 5 | Disk LRU cache round-trip; cache eviction under byte budgets; corrupted file recovery. |
 | `ReleaseInfoTest` | 11 | GitHub release JSON parser; draft/prerelease filtering; SHA-256 asset verification; path traversal protection. |
 | `AppUpdatesTest` | 20 | Update lifecycle against local server; update dialog states; APK checksum verification; daily cadence limits. |
-| `SettingsRepositoryTest` | 19 | DataStore settings persistence; language pair history; model preferences; charging-only run states. |
+| `SettingsRepositoryTest` | 21 | DataStore settings persistence; where models run (CPU default, the retired Automatic read as the CPU), GPU precision and Faster replies; Custom AI reply wait (offered choices only); language pair history; model preferences; charging-only run states. |
 | `SystemDownloadsQueueTest` | 7 | Android `DownloadManager` lifecycle wrapper; handles interrupted downloads and deduplication. |
 | `UnmigratedVersionsTest` | 2 | Graceful handling of unmigrated database versions (rebuilds clean DB without crashing). |
 | `SystemDownloadsIntegrityTest`| 5 | SHA-256 verification of downloaded models before moving to production directories. |
 | `HttpsOnlyTest` | 1 | Interceptor gating preventing cleartext network transmissions. |
 
-### core:engine (151 tests)
+### core:engine (193 tests)
 | Test Class | Tests | Scope & Key Behaviors Verified |
 |---|---|---|
-| `RegistryAndQwenTest` | 28 | Engine resolution; missing key errors; on-device prompt formatting; model switching; 5 s grace period background release. |
+| `RegistryAndQwenTest` | 34 | Engine resolution; missing key errors; on-device prompt formatting; model switching; 5 s grace period background release; the pinned, hashed model catalogue and retired files; a candidate file's thinking kept out of its reply (`withoutThinking`); the GPU on float16 everywhere but Adreno (float32); every model, Gemma 4 included, loading by Settings (backend, precision, MTP for Gemma 4 on the GPU only) and reloading when they change. |
 | `ProviderEngineTest` | 8 | MockWebServer tests for cloud engines; handles 401 unauthorized; model selection fallback. |
+| `GlossarySuggesterTest` | 12 | Glossary suggestions: lenient reply parsing; only terms the original lines hold twice or more, capped and de-duplicated, at most 15; pronoun kept as a hint only; known terms marked; input budget; one retry when unreadable, rate limit retried, missing key not. Scripted calls, invented lines. |
 | `LlmContractTest` | 17 | JSON array contract parsing; output token budget caps (`300 + 120` tokens); source-echo stripping; foreign script purge. |
 | `LlmContractTolerantParseTest`| 19 | Lenient JSON parsing for home servers (code blocks, wrapped objects, extra keys); partial salvage. |
 | `PromptPartsTest` | 2 | Consistent formatting of character glossaries and previous lines across cloud and local engines. |
-| `CustomOpenAiEngineTest` | 19 | Custom AI client; endpoint concatenation; temperature fallback; text-only payloads; self-contained retries. |
+| `CustomOpenAiEngineTest` | 25 | Custom AI client; endpoint concatenation; reasoning asked off (OpenRouter's shape and `reasoning_effort`); a refused request sent plain once and remembered; a reply cut while thinking asked again with room; text-only payloads; self-contained retries; a slow server waited for as long as "Wait for a reply" says, with every other HTTP rule kept. |
 | `EngineHttpGuardTest` | 6 | Blocks redirects (prevents API key leakage); enforces 4 MB maximum response caps. |
 | `GoogleTranslateEngineTest` | 9 | ML Kit translation integration; language pack download triggers; Japanese preprocessing. |
 | `JaPrepTest` | 7 | Japanese text normalization: honorific extraction, loanword deduplication, romaji transliteration. |
@@ -161,15 +164,17 @@ Panelglass adheres to strict testing constraints to keep unit tests deterministi
 | `PanelCutterTest` | 2 | Comic panel boundary detection and reading order sequencing. |
 | `ModelPinningTest` | 2 | Commit pinning and hash checks for manga-ocr and LaMa models. |
 
-### core:render (62 tests)
+### core:render (71 tests)
 | Test Class | Tests | Scope & Key Behaviors Verified |
 |---|---|---|
 | `FontCatalogueTest` | 5 | Bundled typography catalog: verifies TTF/OTF files, license entries, and language script coverage. |
+| `FontProbeTest` | 3 | Which scripts a font file draws with its own glyphs (`TextRunShaper`; fallback fonts not counted): Comic Neue Latin only, Lalezar Arabic, a text file refused. |
 | `FontNameTableTest` | 4 | Binary font header parser: extracts family/style names from OpenType `name` tables. |
 | `SfxRendererTest` | 4 | Sound effect native canvas rendering: position transforms, rotation handles, typography presets. |
 | `PageCleanerTest` | 7 | Background inpainting: flood-fill erasing for balloons; ray inpainting; LaMa neural cleanups. |
 | `PolygonFitTest` | 4 | Text placement inside non-rectangular contours (ellipses, L-shapes, convex hulls). |
-| `StudioRendererTest` | 9 | Studio typography rendering: stroke outlines, fill opacities, round corners, auto-wrap. |
+| `StudioRendererTest` | 10 | Studio typography rendering: stroke outlines, fill opacities, round corners, auto-wrap, turned lettering kept inside its shape. |
+| `RotatedFitTest` | 5 | Turned lettering (issue #35): the largest rectangle that stays inside the box at any angle; snapping to whole degrees and each 45°. |
 | `BalloonFitTest` | 4 | Balloon paper boundary tracing; separates artwork spikes from usable bubble area. |
 | `BalloonShapeTest` | 3 | Generates candidate rectangular bounds inside traced organic balloon geometry. |
 | `TextEraserTest` | 8 | Glyph mask expansion (8% padding); gradient variance checking; dark outline elimination. |
@@ -177,10 +182,11 @@ Panelglass adheres to strict testing constraints to keep unit tests deterministi
 | `PanelInkTest` | 3 | Contrast calculation for inpainting ink: selects black or white based on background luminance. |
 | `RegionRendererTest` | 6 | End-to-end patch generation: creates WebP bitmaps formatted to exact region geometry. |
 
-### core:pipeline (27 tests)
+### core:pipeline (35 tests)
 | Test Class | Tests | Scope & Key Behaviors Verified |
 |---|---|---|
 | `TranslationPipelineTest` | 10 | Stage gates, per-stage watchdog, patch-cache hits and misses, Re-translate bypassing the cache, streamed patches. |
+| `TranslateGroupsTest` | 8 | Engine calls per image: a comic screen stays one cloud call; long text split by count and characters (issue #37); on-device groups of 4; ML Kit one call. |
 | `DetectionStageTest` | 7 | Detect, build, classify and order; nested readings dropped; text boxes of one balloon merged; unreadable SFX handling. |
 | `TileDetectionTest` | 8 | Overlapping tile plan for tall webtoon strips and merging of boxes seen in two tiles. |
 | `SeriesResolverTest` | 2 | Series glossary and notes merged and hashed into the cache key before lookup. |
@@ -198,7 +204,7 @@ Panelglass adheres to strict testing constraints to keep unit tests deterministi
 | `NavigationPolicyTest` | 11 | WebView security policy: blocks non-web schemes; handles mailto/tel; prevents ad redirects. |
 | `BlockListRepositoryTest`| 7 | Blocklist download, merging, and fallback mechanisms (AdGuard to StevenBlack). |
 
-### feature:studio (241 tests)
+### feature:studio (254 tests)
 | Test Class | Tests | Scope & Key Behaviors Verified |
 |---|---|---|
 | `CanvasTransformTest` | 10 | Review canvas zoom/pan maths (1×–8×); selection tracking; keyboard resize handling. |
@@ -216,7 +222,7 @@ Panelglass adheres to strict testing constraints to keep unit tests deterministi
 | `ColorMathTest` | 5 | HSV color conversions; hex color validation (`#RGB`, `#RRGGBB`, `#AARRGGBB`). |
 | `TileCacheTest` | 6 | Multi-resolution bitmap tile caching for ultra-smooth 8× zooming. |
 | `StudioTranslatorTest` | 18 | Chapter background translation: page-by-page execution, crash resumption, progress tracking. |
-| `RunGateTest` | 10 | Studio execution throttling: pauses on high thermal state, low battery, or active reader use. |
+| `RunGateTest` | 11 | Studio execution throttling: pauses on high thermal state, low battery, or active reader use. |
 | `RunNotificationsTest` | 6 | Foreground service notifications: progress bar, Pause, Resume, and Cancel actions. |
 | `GridReorderTest` | 2 | Drag-and-drop reordering of manga chapters and pages. |
 | `ArchiveImporterTest` | 31 | Complex archive extractor: handles CBZ, ZIP, 7z; protects against zip-slip and decompression bombs. |
@@ -227,15 +233,17 @@ Panelglass adheres to strict testing constraints to keep unit tests deterministi
 | `ExportViewModelTest` | 10 | View model state machine for chapter export workflows. |
 | `ExportScreenTest` | 6 | Compose UI test for chapter export selection screens. |
 | `ImportViewModelTest` | 14 | View model state machine for import flows and metadata assignment. |
-| `FontsViewModelTest` | 6 | Custom user font import, validation, and role assignment. |
-| `ReviewSavingTest` | 5 | Validates that bubble text edits auto-save 400 ms after typing pauses. |
+| `FontsViewModelTest` | 7 | Custom user font import, validation, and role assignment; the scripts a font draws itself (fallback glyphs not counted) and old saved scripts corrected at start (issue #39). |
+| `FontPickerTest` | 3 | The shared font picker lists only fonts that draw the target language; the chosen one stays listed, marked "no … letters" (issue #39). |
+| `GlossarySuggestionsTest` | 5 | A Studio manga's suggestion input (newest chapter first, no SFX, dismissed bubbles or other-language chapters); the selected engine and languages are used; nothing translated and engine failures become states; adding never overwrites a saved term. |
+| `ReviewSavingTest` | 8 | Bubble text edits auto-save 400 ms after typing pauses; a font picked while typing is kept (each save changes only its own field, issue #39); page and manga fonts saved, followed and undone. |
 
-### feature:settings (58 tests)
+### feature:settings (62 tests)
 | Test Class | Tests | Scope & Key Behaviors Verified |
 |---|---|---|
 | `SettingsViewModelTest` | 13 | Engine selection flows; API key sheets; language swapping; storage measurement. |
 | `SettingsBackupTest` | 5 | Backup & restore view model: file validation, error handling, transactional restore. |
-| `SettingsScreenTest` | 25 | Compose UI testing for settings hub and sub-pages; accessibility TalkBack labels. |
+| `SettingsScreenTest` | 28 | Compose UI testing for settings hub and sub-pages; accessibility TalkBack labels; Studio › Background translation names the engines each pause applies to; GPU precision greyed on the CPU and chosen once the GPU is picked. |
 | `MarkdownLiteTest` | 6 | In-app Markdown renderer: parses headings, links, bullets, and privacy documents. |
 | `SettingsSearchTest` | 4 | In-app settings search indexing and fuzzy query matching. |
 | `EnginePickerTest` | 5 | UI test for the engine selection dialog and API key entry prompts. |
@@ -296,7 +304,8 @@ adb shell cmd package compile -m speed -f com.smnexstudio.panelglass.debug
 - [ ] **Google Translate (ML Kit):** Translates offline without network; sub-second response times.
 - [ ] **Google Gemini:** Verify direct image-crop translation mode with a valid API key.
 - [ ] **Gemma 4 E2B:** Run on an 8 GB device; verify natural dialogue flow and character pronoun accuracy.
-- [ ] **Qwen 2.5 1.5B (GPU vs CPU):** Toggle **Settings › Models & downloads › Qwen runs on**; verify execution on both OpenCL GPU and CPU backends.
+- [ ] **On-device models (GPU vs CPU):** Switch **Settings › Models & downloads › Where models run** between CPU and GPU; verify Qwen 2.5 and Gemma 4 load on both OpenCL GPU and CPU backends (`LiteRT-LM loaded on …` in the log).
+- [ ] **Every on-device model, one run:** `run-as … touch` a `files/debug-llm-compare` holding `@backends gpu cpu` and test sets (CLAUDE.md › Diagnostics), start the app, read `files/debug-llm-compare.out`: lines, timings and memory per model and backend (docs/MEMORY_USAGE.md).
 - [ ] **Custom AI:** Configure self-hosted OpenAI-compatible endpoint; confirm translation over HTTPS.
 
 ### 3. Studio Chapter Pipeline

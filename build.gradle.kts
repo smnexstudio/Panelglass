@@ -14,6 +14,12 @@ plugins {
 // them (every module's .exec is read). Run it after the tests, in its own invocation. Reported, never a gate:
 // docs/TESTING.md › Coverage. tools/test-report reads the CSVs.
 subprojects {
+    // LiteRT-LM 0.18+ (and the kotlin-stdlib / kotlin-reflect it brings) is compiled with Kotlin 2.4; this Kotlin reads
+    // its classes once the metadata version check is off, as Google AI Edge Gallery builds the same library.
+    tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask<*>>().configureEach {
+        compilerOptions.freeCompilerArgs.add("-Xskip-metadata-version-check")
+    }
+
     fun wireCoverage(android: Boolean) {
         apply(plugin = "jacoco")
         extensions.configure<JacocoPluginExtension> { toolVersion = "0.8.13" }

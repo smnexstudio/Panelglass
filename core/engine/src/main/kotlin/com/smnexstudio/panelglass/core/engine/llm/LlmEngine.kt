@@ -87,6 +87,15 @@ abstract class LlmEngine(
         }
     }
 
+    /**
+     * One plain request outside the translation contract (glossary suggestions, [GlossarySuggester]): the provider's
+     * reply text, through the same call, key, model, limits and request options as a translation.
+     */
+    suspend fun ask(system: String, user: String, maxOutputTokens: Int): String {
+        val key = keys.get(id) ?: throw EngineException(EngineFailure.MissingKey(id))
+        return complete(key, system, listOf(Turn("user", user)), maxOutputTokens)
+    }
+
     override suspend fun warmUp(src: Lang, tgt: Lang) = support.warm(warmUrl)
 
     protected fun b64(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.NO_WRAP)

@@ -386,7 +386,9 @@ class StudioTranslator @Inject constructor(
             val px = IntArray(w * h)
             bitmap.getPixels(px, 0, w, l, t, w, h)
             val outline = BalloonFit.outline(px, w, h) ?: continue
-            repo.updateBubble(b.copy(polygon = outline.map { (x, y) -> Pt((x + l) / scale, (y + t) / scale) }))
+            val traced = outline.map { (x, y) -> Pt((x + l) / scale, (y + t) / scale) }
+            // Only the shape, onto the row as it is now: the editor may have saved a style or text during the trace.
+            repo.editBubble(b.id) { now -> if (now.polygon == b.polygon) now.copy(polygon = traced) else now }
         }
     }
 

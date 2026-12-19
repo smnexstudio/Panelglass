@@ -287,10 +287,10 @@ class TranslationPipeline @Inject constructor(
     private class GroupsOutcome(val translated: Array<String?>, val translateStart: Long, val translateMs: Long, val groups: Int, val context: List<ContextPair>)
 
     /**
-     * The translate stage both entry points share. One engine call per image, except the on-device model: there a page
-     * of bubbles is one long generation, so it runs in reading-order groups of [LOCAL_GROUP], each with its own
-     * watchdog and the previous group's last lines as continuity context. [onGroup] runs as each group returns (the
-     * reader renders it at once). Unread regions are swapped in [regions] for what the engine read. [cfg] is already
+     * The translate stage both entry points share. An image's regions go to the engine in reading-order groups
+     * ([TranslateGroups.plan]: a few bubbles for an on-device model, a bounded amount of text for a cloud one), each with
+     * its own watchdog and the previous group's last lines as continuity context. [onGroup] runs as each group returns
+     * (the reader renders it at once). Unread regions are swapped in [regions] for what the engine read. [cfg] is already
      * resolved by [SeriesResolver.resolve].
      */
     private suspend fun translateGroups(
@@ -298,8 +298,9 @@ class TranslationPipeline @Inject constructor(
         started: Long, onStage: (Stage) -> Unit, timeoutMs: Long = stageTimeoutMs,
         onGroup: suspend (group: List<Int>, translated: Array<String?>) -> Unit,
     ): GroupsOutcome {
-        val groups = if (cfg.engineId.isLocalLlm && regions.size > LOCAL_GROUP)
-            regions.indices.chunked(LOCAL_GROUP) else listOf(regions.indices.toList())
+        val groups = TranslateGroups.plan(cfg.engineId, regions)
+        // The user's own server may be a slow model on a home computer: its "Wait for a reply" setting can only raise the cap.
+        val groupTimeoutMs = if (cfg.engineId == EngineId.CUSTOM) maxOf(timeoutMs, cfg.customTimeoutMs) else timeoutMs
         val translated = arrayOfNulls<String>(regions.size)
         var context = priorContext
         var translateStart = -1L; var translateMs = 0L
@@ -314,7 +315,7 @@ class TranslationPipeline @Inject constructor(
                 groupStart = elapsed(started)
                 if (translateStart < 0) translateStart = groupStart
                 onStage(Stage.TRANSLATE)
-                watchdog(Stage.TRANSLATE, cfg.engineId, timeoutMs) { translator.translateReading(job) }
+                watchdog(Stage.TRANSLATE, cfg.engineId, groupTimeoutMs) { translator.translateReading(job) }
             }
             translateMs += elapsed(started) - groupStart
             group.forEachIndexed { k, idx ->
@@ -467,8 +468,6 @@ class TranslationPipeline @Inject constructor(
         /** Bump whenever rendering changes so stale patches are not served from the disk cache. */
         const val PIPELINE_VERSION = 15
         const val MIN_EDGE = 96
-        /** Bubbles per on-device generation on a viewport: small enough that the first patches come early. */
-        const val LOCAL_GROUP = 4
         private const val TAG = "TranslationPipeline"
         const val STAGE_TIMEOUT_MS = 50_000L
         /** A Studio group's cap: generous, so only a hung engine fails a page (Qwen on a phone's CPU takes minutes). */

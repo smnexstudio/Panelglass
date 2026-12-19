@@ -40,6 +40,24 @@ class StudioRendererTest {
         assertTrue("the text was drawn", changedInside > 50)
     }
 
+    /** Issue #35: turned lettering is drawn turned (a long line set at 90° is taller than wide) and stays in its shape. */
+    @Test fun turnedTextIsDrawnTurnedAndStaysInsideTheShape() {
+        val clean = page()
+        val style = BubbleStyle(textColor = Color.BLACK)
+        fun inkBounds(out: Bitmap): IntArray {
+            var l = 400; var t = 320; var r = -1; var b = -1
+            for (y in 0 until 320) for (x in 0 until 400) if (differs(clean, out, x, y)) {
+                assertTrue("($x, $y) inside the shape", PolygonFit.contains(poly, x + 0.5f, y + 0.5f))
+                l = minOf(l, x); t = minOf(t, y); r = maxOf(r, x); b = maxOf(b, y)
+            }
+            return intArrayOf(l, t, r, b)
+        }
+        val flat = inkBounds(renderer.render(clean, listOf(bubble(style, text = "Go")), Lang.EN))
+        val turned = inkBounds(renderer.render(clean, listOf(bubble(style.copy(rotationDeg = 90f), text = "Go")), Lang.EN))
+        assertTrue("flat text is wider than tall: ${flat.toList()}", flat[2] - flat[0] > flat[3] - flat[1])
+        assertTrue("turned text is taller than wide: ${turned.toList()}", turned[3] - turned[1] > turned[2] - turned[0])
+    }
+
     @Test fun aBorderIsDrawnAlongTheShapeInItsColourAndNowhereElse() {
         val clean = page()
         val out = renderer.render(clean, listOf(bubble(BubbleStyle(borderWidthPx = 6f, borderColor = Color.RED), text = "x")), Lang.EN)

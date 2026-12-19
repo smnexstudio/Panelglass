@@ -15,8 +15,10 @@ serialization = "1.9.0"
 coroutines = "1.10.2"
 okhttp = "4.12.0"
 retrofit = "2.11.0"
-# LiteRT-LM runs the on-device .litertlm translators (Qwen 2.5 1.5B, Gemma 4 E2B); same version as Google AI Edge Gallery.
-litertlm = "0.11.0"
+# LiteRT-LM runs the on-device .litertlm translators; same version as Google AI Edge Gallery. From 0.18 it reads the
+# re-pinned Qwen 2.5 file; it is built with Kotlin 2.4, so every module compiles with -Xskip-metadata-version-check (root
+# build.gradle.kts), as the Gallery does.
+litertlm = "0.20.1"
 mlkitTranslate = "17.0.3"
 mlkitLanguageId = "17.0.6"
 mlkitTextRecognition = "16.0.1"
