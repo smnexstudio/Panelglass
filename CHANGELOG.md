@@ -7,6 +7,8 @@ workflow publishes the version's section as the GitHub Release notes.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-19
+
 ### Added
 
 - **Settings › Studio › Pause when hot** (on by default): turn it off if your phone says it is hot when it is not, and on-device Studio runs no longer wait for heat (#38).
