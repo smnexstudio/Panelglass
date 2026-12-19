@@ -28,6 +28,8 @@ workflow publishes the version's section as the GitHub Release notes.
 - **A Studio font choice no longer reverts to Auto** when the page saved a bubble at the same moment (#39).
 - **Studio runs on Gemini, Custom AI or ML Kit no longer wait for heat**: only on-device models do (#38).
 - **An on-device model can no longer write on without end.** Every request now has a length limit, so a model that drifts off (or reasons where it should only translate) stops, and that bubble is asked again on its own.
+- **Custom AI works with reasoning models** (Nemotron, Gemma 4, LFM and others on OpenRouter). They reasoned by default and could spend the whole reply allowance thinking, so the screen failed as "returned an unusable reply". Custom AI now asks for no reasoning (a server that refuses the request gets the plain one, and is remembered), and a reply cut off while thinking is asked once more with room to finish.
+- **Translate page picks up text a page shows later.** Replies, menus and "show more" text that a page reveals by changing a class, style or attribute, not by adding it, stayed in the original language. They are now translated as they appear. Choices in a page's drop-down lists are still shown by Android itself and stay untranslated.
 
 ## [0.7.0] - 2026-11-23
 

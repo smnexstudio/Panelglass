@@ -27,8 +27,13 @@ import javax.inject.Singleton
  * attached. The address is used exactly as the user wrote it — no version segment is appended — and the completions
  * path is added by this engine, so both `https://host/v1` and a pasted `https://host/v1/chat/completions` work.
  *
- * Some compatible servers refuse the optional `temperature` field with a 400. The request is then sent once more
- * without it; that is the only request shape this engine changes.
+ * Two fields are optional: `temperature`, and reasoning turned off (`reasoning: {enabled: false}` for OpenRouter,
+ * `reasoning_effort: "none"` elsewhere): many models reason by default, and translating needs none of it. A server
+ * that refuses the request with a 400 is asked once more without both, and that address and model are then always
+ * sent the plain request.
+ *
+ * A reasoning model counts its thinking against `max_tokens`: one that spends the whole reply cap thinking answers
+ * with no text and `finish_reason: "length"`. That call is made once more with [REASONING_ROOM] tokens more.
  */
 @Singleton
 class CustomOpenAiEngine @Inject constructor(
@@ -81,17 +86,39 @@ class CustomOpenAiEngine @Inject constructor(
         )
         // "Wait for a reply": the server sends nothing until its whole reply is written, so the read timeout follows it.
         val http = support.withReadTimeout(s.customTimeoutMs)
-        val reply = try {
-            http.post(id, url, headers, body(model, system, turns, maxOutputTokens, withTemperature = true))
-        } catch (e: EngineException) {
-            // A 400 that names the request (not the key) is the server refusing a field of ours: send it once more
-            // without `temperature`, the one optional field some compatible servers refuse.
-            val refused = e.failure as? EngineFailure.Unavailable
-            if (refused == null || !refused.reason.startsWith("HTTP 400")) throw e
-            http.post(id, url, headers, body(model, system, turns, maxOutputTokens, withTemperature = false))
+        val shape = "$base|$model"
+        val openRouter = CustomEndpoint.host(base, allowHttpForTests) == OPENROUTER_HOST
+
+        suspend fun send(cap: Int): JsonElement {
+            val optional = shape !in plainShapes
+            return try {
+                http.post(id, url, headers, requestBody(model, system, turns, cap, optional, openRouter))
+            } catch (e: EngineException) {
+                // A 400 that names the request (not the key) is the server refusing a field of ours: send it once more
+                // without the optional fields, and keep to the plain request for this address and model.
+                val refused = e.failure as? EngineFailure.Unavailable
+                if (!optional || refused == null || !refused.reason.startsWith("HTTP 400")) throw e
+                plainShapes.add(shape)
+                http.post(id, url, headers, requestBody(model, system, turns, cap, optional = false, openRouter))
+            }
         }
-        return contentOf(reply) ?: throw EngineException(EngineFailure.Malformed(id))
+
+        var reply = send(maxOutputTokens)
+        if (contentOf(reply) == null && finishReasonOf(reply) == "length") {
+            // The cap went on thinking: one more call with room for it. The reason only, never the text.
+            runCatching { android.util.Log.i(TAG, "reply cut before any text; asking once more with room to reason") }
+            reply = send(maxOutputTokens + REASONING_ROOM)
+        }
+        return contentOf(reply) ?: run {
+            runCatching { android.util.Log.w(TAG, "reply has no text (finish_reason=${finishReasonOf(reply)})") }
+            throw EngineException(EngineFailure.Malformed(id))
+        }
     }
+
+    /** Address + model pairs whose server refused the optional fields: they get the plain request. */
+    private val plainShapes: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    private fun finishReasonOf(reply: JsonElement): String? = reply.at("choices")?.at(0)?.at("finish_reason")?.asString()
 
     /**
      * The text of the reply.
@@ -109,7 +136,7 @@ class CustomOpenAiEngine @Inject constructor(
             }.joinToString("")
             return text.ifEmpty { null }
         }
-        return content.asString()
+        return content.asString()?.takeIf { it.isNotBlank() }
     }
 
     /** The element at [key] of an object, or at [index] of a list. */
@@ -117,14 +144,36 @@ class CustomOpenAiEngine @Inject constructor(
     private fun JsonElement.at(index: Int): JsonElement? = (this as? JsonArray)?.getOrNull(index)
     private fun JsonElement.asString(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 
-    /** The Chat Completions request: the model, the system prompt, the turns as plain text messages. */
-    private fun body(model: String, system: String, turns: List<Turn>, maxOutputTokens: Int, withTemperature: Boolean) = buildJsonObject {
-        put("model", s(model))
-        put("max_tokens", n(maxOutputTokens))
-        if (withTemperature) put("temperature", n(0.2))
-        put("messages", buildJsonArray {
-            add(obj("role" to s("system"), "content" to s(system)))
-            for (t in turns) add(obj("role" to s(t.role), "content" to s(t.text)))
-        })
+    internal companion object {
+        private const val TAG = "CustomOpenAiEngine"
+        const val OPENROUTER_HOST = "openrouter.ai"
+
+        /** Extra reply tokens for the one call made again after a reasoning model thought through the whole cap. */
+        const val REASONING_ROOM = 4096
+
+        /**
+         * The Chat Completions request: the model, the system prompt, the turns as plain text messages. With
+         * [optional], also `temperature` and reasoning turned off, in OpenRouter's shape when [openRouter].
+         */
+        fun requestBody(
+            model: String, system: String, turns: List<Turn>, maxOutputTokens: Int, optional: Boolean, openRouter: Boolean,
+        ) = buildJsonObject {
+            put("model", JsonPrimitive(model))
+            put("max_tokens", JsonPrimitive(maxOutputTokens))
+            if (optional) {
+                put("temperature", JsonPrimitive(0.2))
+                if (openRouter) put("reasoning", buildJsonObject { put("enabled", JsonPrimitive(false)) })
+                else put("reasoning_effort", JsonPrimitive("none"))
+            }
+            put("messages", buildJsonArray {
+                add(message("system", system))
+                for (t in turns) add(message(t.role, t.text))
+            })
+        }
+
+        private fun message(role: String, text: String) = buildJsonObject {
+            put("role", JsonPrimitive(role))
+            put("content", JsonPrimitive(text))
+        }
     }
 }

@@ -15,7 +15,7 @@ For architectural components under test, see [ARCHITECTURE.md](ARCHITECTURE.md).
 - [Unit Test Catalog by Module](#unit-test-catalog-by-module)
   - [core:model (77 tests)](#coremodel-77-tests)
   - [core:data (103 tests)](#coredata-103-tests)
-  - [core:engine (189 tests)](#coreengine-189-tests)
+  - [core:engine (193 tests)](#coreengine-193-tests)
   - [core:ocr (45 tests)](#coreocr-45-tests)
   - [core:render (71 tests)](#corerender-71-tests)
   - [core:pipeline (35 tests)](#corepipeline-35-tests)
@@ -37,7 +37,7 @@ For architectural components under test, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
-│  TOTAL JVM UNIT TESTS: 958 tests across 127 test classes (all passing) │
+│  TOTAL JVM UNIT TESTS: 962 tests across 127 test classes (all passing) │
 │  INSTRUMENTED TESTS:   2 on-device hardware tests                      │
 │  CODE COVERAGE (from the last 690-test run, not yet re-measured):      │
 │  56.9% Line / 41.7% Branch; logic 66.9%, Compose UI 41.8%              │
@@ -128,7 +128,7 @@ Panelglass adheres to strict testing constraints to keep unit tests deterministi
 | `SystemDownloadsIntegrityTest`| 5 | SHA-256 verification of downloaded models before moving to production directories. |
 | `HttpsOnlyTest` | 1 | Interceptor gating preventing cleartext network transmissions. |
 
-### core:engine (189 tests)
+### core:engine (193 tests)
 | Test Class | Tests | Scope & Key Behaviors Verified |
 |---|---|---|
 | `RegistryAndQwenTest` | 34 | Engine resolution; missing key errors; on-device prompt formatting; model switching; 5 s grace period background release; the pinned, hashed model catalogue and retired files; a candidate file's thinking kept out of its reply (`withoutThinking`); the GPU on float16 everywhere but Adreno (float32); every model, Gemma 4 included, loading by Settings (backend, precision, MTP for Gemma 4 on the GPU only) and reloading when they change. |
@@ -137,7 +137,7 @@ Panelglass adheres to strict testing constraints to keep unit tests deterministi
 | `LlmContractTest` | 17 | JSON array contract parsing; output token budget caps (`300 + 120` tokens); source-echo stripping; foreign script purge. |
 | `LlmContractTolerantParseTest`| 19 | Lenient JSON parsing for home servers (code blocks, wrapped objects, extra keys); partial salvage. |
 | `PromptPartsTest` | 2 | Consistent formatting of character glossaries and previous lines across cloud and local engines. |
-| `CustomOpenAiEngineTest` | 21 | Custom AI client; endpoint concatenation; temperature fallback; text-only payloads; self-contained retries; a slow server waited for as long as "Wait for a reply" says, with every other HTTP rule kept. |
+| `CustomOpenAiEngineTest` | 25 | Custom AI client; endpoint concatenation; reasoning asked off (OpenRouter's shape and `reasoning_effort`); a refused request sent plain once and remembered; a reply cut while thinking asked again with room; text-only payloads; self-contained retries; a slow server waited for as long as "Wait for a reply" says, with every other HTTP rule kept. |
 | `EngineHttpGuardTest` | 6 | Blocks redirects (prevents API key leakage); enforces 4 MB maximum response caps. |
 | `GoogleTranslateEngineTest` | 9 | ML Kit translation integration; language pack download triggers; Japanese preprocessing. |
 | `JaPrepTest` | 7 | Japanese text normalization: honorific extraction, loanword deduplication, romaji transliteration. |

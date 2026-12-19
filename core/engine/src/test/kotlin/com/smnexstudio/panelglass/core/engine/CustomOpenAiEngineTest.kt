@@ -2,6 +2,7 @@ package com.smnexstudio.panelglass.core.engine
 
 import com.smnexstudio.panelglass.core.engine.http.HttpEngineSupport
 import com.smnexstudio.panelglass.core.engine.llm.CustomOpenAiEngine
+import com.smnexstudio.panelglass.core.engine.llm.Turn
 import com.smnexstudio.panelglass.core.model.EngineException
 import com.smnexstudio.panelglass.core.model.EngineFailure
 import com.smnexstudio.panelglass.core.model.EngineId
@@ -200,8 +201,68 @@ class CustomOpenAiEngineTest {
         assertTrue("temperature" in first)
         val second = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
         assertFalse("temperature" in second)
+        assertFalse("reasoning_effort" in second)
         // The rest of the request is the same.
         assertEquals("my-model", second["model"]!!.jsonPrimitive.content)
+
+        // The server is remembered: the next call goes out plain at once, with no refused request first.
+        server.enqueue(MockResponse().setBody(ok))
+        engine.translate(req)
+        assertEquals(3, server.requestCount)
+        assertFalse("reasoning_effort" in Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject)
+    }
+
+    @Test
+    fun aReasoningModelIsAskedNotToReason() = runBlocking {
+        keys.set(EngineId.CUSTOM, "sk-custom")
+        server.enqueue(MockResponse().setBody(ok))
+        val engine = engine()
+
+        engine.translate(req)
+
+        val body = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals("none", body["reasoning_effort"]!!.jsonPrimitive.content)
+        assertFalse("reasoning" in body)
+    }
+
+    @Test
+    fun openRouterGetsReasoningInItsOwnShape() {
+        val body = CustomOpenAiEngine.requestBody("m", "sys", listOf(Turn("user", "hi")), 500, optional = true, openRouter = true)
+        assertEquals("false", body["reasoning"]!!.jsonObject["enabled"]!!.jsonPrimitive.content)
+        assertFalse("reasoning_effort" in body)
+        val plain = CustomOpenAiEngine.requestBody("m", "sys", listOf(Turn("user", "hi")), 500, optional = false, openRouter = true)
+        assertFalse("reasoning" in plain || "temperature" in plain)
+        assertEquals(2, plain["messages"]!!.jsonArray.size)
+    }
+
+    /**
+     * A reasoning model counts its thinking against `max_tokens`. One that thought through the whole cap answers with
+     * no text and `finish_reason: "length"`: that call is made once more with room to reason.
+     */
+    @Test
+    fun aReplyCutWhileThinkingIsAskedAgainWithRoomToReason() = runBlocking {
+        keys.set(EngineId.CUSTOM, "sk-custom")
+        server.enqueue(MockResponse().setBody("""{"choices":[{"message":{"content":null,"reasoning":"Let me think."},"finish_reason":"length"}]}"""))
+        server.enqueue(MockResponse().setBody(ok))
+        val engine = engine()
+
+        assertEquals(listOf("Hello", "Thanks"), engine.translate(req).sortedBy { it.i }.map { it.text })
+        assertEquals(2, server.requestCount)
+        val first = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject["max_tokens"]!!.jsonPrimitive.content.toInt()
+        val second = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject["max_tokens"]!!.jsonPrimitive.content.toInt()
+        assertEquals(first + CustomOpenAiEngine.REASONING_ROOM, second)
+    }
+
+    @Test
+    fun anEmptyReplyThatWasNotCutIsNotAskedAgainWithMoreRoom() = runBlocking {
+        keys.set(EngineId.CUSTOM, "sk-custom")
+        server.enqueue(MockResponse().setBody("""{"choices":[{"message":{"content":""},"finish_reason":"stop"}]}"""))
+        val engine = engine()
+
+        val e = assertThrows(EngineException::class.java) { runBlocking { engine.translate(req) } }
+
+        assertTrue(e.failure is EngineFailure.Malformed)
+        assertEquals(1, server.requestCount)
     }
 
     @Test
