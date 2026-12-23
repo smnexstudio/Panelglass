@@ -328,6 +328,8 @@ class SettingsViewModel @Inject constructor(
     fun setAutoUpdateCheck(v: Boolean) = viewModelScope.launch { repo.setAutoUpdateCheck(v) }
     /** The reader's font, a Studio font id; null for Auto (the target language's comic font). */
     fun setReaderFont(id: String?) = viewModelScope.launch { repo.setReaderFont(id) }
+    /** The Studio-wide default lettering font, separate from the reader. */
+    fun setStudioDefaultFont(id: String?) = viewModelScope.launch { repo.setStudioDefaultFont(id) }
     /** Notes for the AI engines on every series. */
     fun setTranslationNotes(v: String) = viewModelScope.launch { repo.setTranslationNotes(v) }
     /** The Studio's favourite fonts, shared with the reader's font picker. */
