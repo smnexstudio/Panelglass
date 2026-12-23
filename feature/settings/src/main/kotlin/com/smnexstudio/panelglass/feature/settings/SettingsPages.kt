@@ -115,7 +115,7 @@ internal fun SettingsPageContent(
         SettingsPage.LANGUAGES -> LanguagesPage(vm, sheets, onBack)
         SettingsPage.MODELS -> ModelsPage(vm, sheets, onBack)
         SettingsPage.READER -> ReaderPage(vm, sheets, onBack)
-        SettingsPage.STUDIO -> StudioPage(vm, onBack, onManageFonts)
+        SettingsPage.STUDIO -> StudioPage(vm, sheets, onBack, onManageFonts)
         SettingsPage.STORAGE -> StoragePage(vm, sheets, onBack, onOpen)
         SettingsPage.APPEARANCE -> AppearancePage(vm, sheets, onBack)
         SettingsPage.BACKUP -> BackupPage(vm, onBack)
@@ -649,7 +649,7 @@ private fun ReaderPage(vm: SettingsViewModel, sheets: SettingsSheets, onBack: ((
 // ---- studio ----------------------------------------------------------------------------------
 
 @Composable
-private fun StudioPage(vm: SettingsViewModel, onBack: (() -> Unit)?, onManageFonts: () -> Unit) {
+private fun StudioPage(vm: SettingsViewModel, sheets: SettingsSheets, onBack: (() -> Unit)?, onManageFonts: () -> Unit) {
     val s by vm.settings.collectAsStateWithLifecycle()
     SettingsPageFrame(pageTitle(SettingsPage.STUDIO), onBack) {
         // What the run gate does (feature:studio RunRules): the two switches hold only on-device runs; the rules below
@@ -721,6 +721,12 @@ private fun StudioPage(vm: SettingsViewModel, onBack: (() -> Unit)?, onManageFon
         }
 
         SectionLabel(stringResource(UiR.string.settings_fonts))
+        TokenCard(Modifier.padding(horizontal = 16.dp)) {
+            Column(Modifier.fillMaxWidth().clickable { sheets.studioFont = true }.padding(14.dp)) {
+                Text(stringResource(UiR.string.studio_font), style = MaterialTheme.typography.bodyLarge, color = Tokens.Ink)
+                Text(stringResource(UiR.string.studio_font_levels_note), style = MaterialTheme.typography.bodySmall, color = Tokens.InkSoft)
+            }
+        }
         TokenCard(Modifier.padding(horizontal = 16.dp)) {
             Row(Modifier.fillMaxWidth().clickable(onClick = onManageFonts).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
