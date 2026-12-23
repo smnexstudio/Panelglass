@@ -163,10 +163,22 @@ class ReviewViewModel @Inject constructor(
     val target: StateFlow<Lang> = combine(chapter, manga) { c, m -> c?.language ?: m?.tgtLang ?: Lang.EN }
         .stateIn(viewModelScope, SharingStarted.Eagerly, Lang.EN)
 
-    /** The page's font and the manga's, which a bubble with none of its own follows ([FontChain]). */
-    val inheritedFonts: StateFlow<Pair<String?, String?>> = combine(page, manga) { p, m -> p?.fontId to m?.fontId }
-        .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, null to null)
+    /** The page, chapter and manga font overrides, from most to least specific. */
+    val inheritedFonts: StateFlow<List<String?>> = combine(page, chapter, manga) { p, c, m ->
+        listOf(p?.fontId, c?.fontId, m?.fontId)
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, listOf(null, null, null))
+    /** Studio-wide fallback, independent from the reader's font setting. */
+    val studioDefaultFontId: StateFlow<String?> = settings.settings.map { it.studioDefaultFontId }
+        .distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Sets the font inherited by pages and bubbles in this chapter. */
+    fun setChapterFont(fontId: String?) = viewModelScope.launch {
+        val c = chapter.value ?: return@launch
+        val was = c.fontId
+        if (was == fontId) return@launch
+        repo.setChapterFont(c.id, fontId)
+        record(Edit(undo = { repo.setChapterFont(c.id, was) }, redo = { repo.setChapterFont(c.id, fontId) }))
+    }
 
     /**
      * Sets the font of every bubble on this page that has none of its own (null: follow the manga's). Bubbles given a
@@ -258,8 +270,8 @@ class ReviewViewModel @Inject constructor(
                 }
             }
             // A bubble with no font of its own is lettered in its page's, else its manga's (FontChain).
-            combine(previewed, cleanTiles, tiles, target, inheritedFonts) { b, c, t, tgt, f ->
-                Render(com.smnexstudio.panelglass.core.model.FontChain.inherit(b, f.first, f.second), c ?: t, tgt)
+            combine(previewed, cleanTiles, tiles, target, inheritedFonts, studioDefaultFontId) { b, c, t, tgt, f, defaultFont ->
+                Render(com.smnexstudio.panelglass.core.model.FontChain.inherit(b, f[0], f[1], f[2], defaultFont), c ?: t, tgt)
             }
                 .debounce(RENDER_DEBOUNCE_MS)
                 .collect { r -> renderFinal(r) }
