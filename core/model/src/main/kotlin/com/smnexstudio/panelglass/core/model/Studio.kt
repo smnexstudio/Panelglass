@@ -46,7 +46,10 @@ data class Manga(
  * that follows it, and a font picked for one bubble overrides both. Sound effects keep their own ([SfxEdit.style]).
  */
 object FontChain {
-    fun resolve(bubble: String?, page: String?, chapter: String?, manga: String?, studioDefault: String? = null): String? = bubble ?: page ?: chapter ?: manga ?: studioDefault
+    fun resolve(bubble: String?, page: String?, chapter: String?, manga: String?, studioDefault: String?): String? = bubble ?: page ?: chapter ?: manga ?: studioDefault
+
+    /** Compatibility overload for callers that only have page and manga scopes. */
+    fun resolve(bubble: String?, page: String?, manga: String?): String? = bubble ?: page ?: manga
 
     /** [bubbles] with the inherited font written into each style that has none, for drawing only (never saved). */
     fun inherit(bubbles: List<Bubble>, page: String?, chapter: String?, manga: String?, studioDefault: String? = null): List<Bubble> {
@@ -75,10 +78,10 @@ data class Chapter(
     /** ISO date (`yyyy-MM-dd`) or blank. */
     val releaseDate: String = "",
     val notes: String = "",
-    /** Font inherited by pages and bubbles in this chapter; null follows the manga. */
-    val fontId: String? = null,
     val sortOrder: Int = 0,
     val createdAt: Long = 0,
+    /** Font inherited by pages and bubbles in this chapter; null follows the manga. */
+    val fontId: String? = null,
 ) {
     /** The printed number (`12`, `12.5`), or null when the chapter has none. */
     val numberLabel: String? get() = number?.let(::formatNumber)
