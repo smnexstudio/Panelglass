@@ -239,6 +239,17 @@ class ReviewSavingTest {
         assertEquals("sys:sans", repo.getManga(mangaId)!!.fontId)
         vm.redo().join()
         assertEquals("sys:serif", repo.getPage(b.pageId)!!.fontId)
+
+        // A page can inherit from its chapter, and the chapter from the manga.
+        vm.setPageFont(null).join()
+        vm.setChapterFont("sys:serif").join()
+        assertEquals("sys:serif", repo.getChapter(ch)!!.fontId)
+        assertNull(repo.getPage(b.pageId)!!.fontId)
+        withTimeout(10_000) { vm.inheritedFonts.first { it == listOf(null, "sys:serif", "sys:sans") } }
+        vm.undo().join()
+        assertNull(repo.getChapter(ch)!!.fontId)
+        vm.redo().join()
+        assertEquals("sys:serif", repo.getChapter(ch)!!.fontId)
     }
 
     /** A writer holding a copy read before a font was saved (a slow balloon trace) changes its own field only. */
