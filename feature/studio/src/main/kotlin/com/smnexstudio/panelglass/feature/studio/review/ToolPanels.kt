@@ -134,6 +134,7 @@ internal fun TextStylePanel(
     val inSheet = fontBrowserInSheet()
     // What an empty choice follows at each level (FontChain): bubble → page → manga → the language's default.
     val mangaFollow = inherited?.manga?.let { FollowedFont(stringResource(UiR.string.studio_font_manga), it) }
+        ?: inherited?.studioDefault?.let { FollowedFont(stringResource(UiR.string.studio_font), it) }
     val chapterFollow = inherited?.chapter?.let { FollowedFont(stringResource(UiR.string.studio_font), it) } ?: mangaFollow
     val pageFollow = inherited?.page?.let { FollowedFont(stringResource(UiR.string.studio_font_page), it) } ?: chapterFollow
     browsing?.let { level ->
