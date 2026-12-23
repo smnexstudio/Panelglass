@@ -106,14 +106,15 @@ internal fun ToolPanel(title: String, onDone: () -> Unit, content: @Composable C
 }
 
 /** Whose font the font browser is choosing: the bubble's own, its page's, or its manga's. */
-internal enum class FontLevel { BUBBLE, PAGE, MANGA }
+internal enum class FontLevel { BUBBLE, PAGE, CHAPTER, MANGA }
 
 /**
  * The page's and the manga's lettering font (null = none set there) and how to change them: a bubble with no font of
  * its own follows the page's, a page with none the manga's (FontChain).
  */
 internal class InheritedFonts(
-    val page: String?, val manga: String?, val onPage: (String?) -> Unit, val onManga: (String?) -> Unit,
+    val page: String?, val chapter: String?, val manga: String?, val studioDefault: String?,
+    val onPage: (String?) -> Unit, val onChapter: (String?) -> Unit, val onManga: (String?) -> Unit,
 )
 
 /**
@@ -133,14 +134,16 @@ internal fun TextStylePanel(
     val inSheet = fontBrowserInSheet()
     // What an empty choice follows at each level (FontChain): bubble → page → manga → the language's default.
     val mangaFollow = inherited?.manga?.let { FollowedFont(stringResource(UiR.string.studio_font_manga), it) }
-    val pageFollow = inherited?.page?.let { FollowedFont(stringResource(UiR.string.studio_font_page), it) } ?: mangaFollow
+    val chapterFollow = inherited?.chapter?.let { FollowedFont(stringResource(UiR.string.studio_font), it) } ?: mangaFollow
+    val pageFollow = inherited?.page?.let { FollowedFont(stringResource(UiR.string.studio_font_page), it) } ?: chapterFollow
     browsing?.let { level ->
-        val current = when (level) { FontLevel.BUBBLE -> style.fontId; FontLevel.PAGE -> inherited?.page; FontLevel.MANGA -> inherited?.manga }
-        val follows = when (level) { FontLevel.BUBBLE -> pageFollow; FontLevel.PAGE -> mangaFollow; FontLevel.MANGA -> null }
+        val current = when (level) { FontLevel.BUBBLE -> style.fontId; FontLevel.PAGE -> inherited?.page; FontLevel.CHAPTER -> inherited?.chapter; FontLevel.MANGA -> inherited?.manga }
+        val follows = when (level) { FontLevel.BUBBLE -> pageFollow; FontLevel.PAGE -> chapterFollow; FontLevel.CHAPTER -> mangaFollow; FontLevel.MANGA -> inherited?.studioDefault?.let { FollowedFont(stringResource(UiR.string.studio_font), it) } }
         val pick: (String?) -> Unit = { id ->
             when (level) {
                 FontLevel.BUBBLE -> change(style.copy(fontId = id))
                 FontLevel.PAGE -> inherited?.onPage?.invoke(id)
+                FontLevel.CHAPTER -> inherited?.onChapter?.invoke(id)
                 FontLevel.MANGA -> inherited?.onManga?.invoke(id)
             }
         }
@@ -155,8 +158,10 @@ internal fun TextStylePanel(
     if (inherited != null) {
         PanelLabel(stringResource(UiR.string.studio_font_page))
         FontField(inherited.page, tgt, role, follows = mangaFollow, onClick = { browsing = FontLevel.PAGE })
+        PanelLabel(stringResource(UiR.string.studio_font))
+        FontField(inherited.chapter, tgt, role, follows = mangaFollow, onClick = { browsing = FontLevel.CHAPTER })
         PanelLabel(stringResource(UiR.string.studio_font_manga))
-        FontField(inherited.manga, tgt, role, onClick = { browsing = FontLevel.MANGA })
+        FontField(inherited.manga, tgt, role, follows = inherited.studioDefault?.let { FollowedFont(stringResource(UiR.string.studio_font), it) }, onClick = { browsing = FontLevel.MANGA })
         Text(
             stringResource(UiR.string.studio_font_levels_note), style = MaterialTheme.typography.bodySmall, color = Tokens.InkSoft,
             modifier = Modifier.padding(top = 6.dp),
