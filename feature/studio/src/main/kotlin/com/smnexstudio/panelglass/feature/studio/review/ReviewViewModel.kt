@@ -270,8 +270,8 @@ class ReviewViewModel @Inject constructor(
                 }
             }
             // A bubble with no font of its own is lettered in its page's, else its manga's (FontChain).
-            combine(previewed, cleanTiles, tiles, target, inheritedFonts, studioDefaultFontId) { b, c, t, tgt, f, defaultFont ->
-                Render(com.smnexstudio.panelglass.core.model.FontChain.inherit(b, f[0], f[1], f[2], defaultFont), c ?: t, tgt)
+            combine(previewed, cleanTiles, tiles, target, combine(inheritedFonts, studioDefaultFontId) { fonts, defaultFont -> fonts to defaultFont }) { b, c, t, tgt, inherited ->
+                Render(com.smnexstudio.panelglass.core.model.FontChain.inherit(b, inherited.first[0], inherited.first[1], inherited.first[2], inherited.second), c ?: t, tgt)
             }
                 .debounce(RENDER_DEBOUNCE_MS)
                 .collect { r -> renderFinal(r) }
