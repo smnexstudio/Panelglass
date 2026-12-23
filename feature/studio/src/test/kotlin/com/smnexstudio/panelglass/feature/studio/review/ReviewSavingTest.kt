@@ -231,7 +231,7 @@ class ReviewSavingTest {
         val mangaId = repo.getChapter(ch)!!.mangaId
         assertEquals("sys:serif", repo.getPage(b.pageId)!!.fontId)
         assertEquals("sys:sans", repo.getManga(mangaId)!!.fontId)
-        withTimeout(10_000) { vm.inheritedFonts.first { it == ("sys:serif" to "sys:sans") } }
+        withTimeout(10_000) { vm.inheritedFonts.first { it == listOf("sys:serif", null, "sys:sans") } }
         assertNull("the bubble keeps following", stored(b).style.fontId)
 
         vm.undo().join() // the page font goes; the page follows the manga again
