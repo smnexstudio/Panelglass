@@ -722,9 +722,9 @@ private fun StudioPage(vm: SettingsViewModel, sheets: SettingsSheets, onBack: ((
 
         SectionLabel(stringResource(UiR.string.settings_fonts))
         TokenCard(Modifier.padding(horizontal = 16.dp)) {
-            Column(Modifier.fillMaxWidth().clickable { sheets.studioFont = true }.padding(14.dp)) {
-                Text(stringResource(UiR.string.studio_font), style = MaterialTheme.typography.bodyLarge, color = Tokens.Ink)
-                Text(stringResource(UiR.string.studio_font_levels_note), style = MaterialTheme.typography.bodySmall, color = Tokens.InkSoft)
+            Column(Modifier.padding(14.dp)) {
+                FontField(s.studioDefaultFontId, s.defaultTargetLang, FontRole.DIALOGUE) { sheets.studioFont = true }
+                Text(stringResource(UiR.string.studio_font_levels_note), style = MaterialTheme.typography.bodySmall, color = Tokens.InkSoft, modifier = Modifier.padding(top = 8.dp))
             }
         }
         TokenCard(Modifier.padding(horizontal = 16.dp)) {
