@@ -152,6 +152,11 @@ class StudioRepository @Inject constructor(private val db: PanelglassDb, val fil
     suspend fun bubbleList(pageId: Long): List<Bubble> = dao.bubbles(pageId)
     suspend fun updatePage(page: StudioPage) = dao.updatePage(page)
 
+    /** The font inherited by pages in this chapter unless a page overrides it. */
+    suspend fun setChapterFont(chapterId: Long, fontId: String?) = db.withTransaction {
+        dao.chapter(chapterId)?.let { if (it.fontId != fontId) dao.updateChapter(it.copy(fontId = fontId)) }
+    }
+
     /** The font of every bubble on the page that sets none ([com.smnexstudio.panelglass.core.model.FontChain]). */
     suspend fun setPageFont(pageId: Long, fontId: String?) = db.withTransaction {
         dao.page(pageId)?.let { if (it.fontId != fontId) dao.updatePage(it.copy(fontId = fontId)) }
