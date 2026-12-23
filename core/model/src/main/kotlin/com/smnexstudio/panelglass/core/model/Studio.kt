@@ -58,6 +58,10 @@ object FontChain {
             if (b.style.fontId != null || b.kind == RegionKind.SFX) b else b.copy(style = b.style.copy(fontId = inherited))
         }
     }
+
+    /** Compatibility overload for callers that only have page and manga scopes. */
+    fun inherit(bubbles: List<Bubble>, page: String?, manga: String?): List<Bubble> =
+        inherit(bubbles, page, null, manga, null)
 }
 
 @Serializable
