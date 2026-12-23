@@ -173,11 +173,14 @@ class ReviewViewModel @Inject constructor(
 
     /** Sets the font inherited by pages and bubbles in this chapter. */
     fun setChapterFont(fontId: String?) = viewModelScope.launch {
-        val c = chapter.value ?: return@launch
-        val was = c.fontId
+        // StateFlow can still hold the pre-undo/redo row until Room emits its next value. Read the row again
+        // inside this coroutine so a quick consecutive change is compared with what is actually stored.
+        val id = chapter.value?.id ?: return@launch
+        val current = repo.getChapter(id) ?: return@launch
+        val was = current.fontId
         if (was == fontId) return@launch
-        repo.setChapterFont(c.id, fontId)
-        record(Edit(undo = { repo.setChapterFont(c.id, was) }, redo = { repo.setChapterFont(c.id, fontId) }))
+        repo.setChapterFont(id, fontId)
+        record(Edit(undo = { repo.setChapterFont(id, was) }, redo = { repo.setChapterFont(id, fontId) }))
     }
 
     /**
@@ -185,20 +188,23 @@ class ReviewViewModel @Inject constructor(
      * font of their own keep it. One undo step.
      */
     fun setPageFont(fontId: String?) = viewModelScope.launch {
-        val p = page.value ?: return@launch
-        val was = p.fontId
+        // A preceding undo/redo writes Room before its Flow re-emits; don't use the potentially stale page snapshot.
+        val id = page.value?.id ?: return@launch
+        val current = repo.getPage(id) ?: return@launch
+        val was = current.fontId
         if (was == fontId) return@launch
-        repo.setPageFont(p.id, fontId)
-        record(Edit(undo = { repo.setPageFont(p.id, was) }, redo = { repo.setPageFont(p.id, fontId) }))
+        repo.setPageFont(id, fontId)
+        record(Edit(undo = { repo.setPageFont(id, was) }, redo = { repo.setPageFont(id, fontId) }))
     }
 
     /** Sets the font every page of this manga follows unless it sets its own (null: the language's default). */
     fun setMangaFont(fontId: String?) = viewModelScope.launch {
-        val m = manga.value ?: return@launch
-        val was = m.fontId
+        val id = manga.value?.id ?: return@launch
+        val current = repo.getManga(id) ?: return@launch
+        val was = current.fontId
         if (was == fontId) return@launch
-        repo.setMangaFont(m.id, fontId)
-        record(Edit(undo = { repo.setMangaFont(m.id, was) }, redo = { repo.setMangaFont(m.id, fontId) }))
+        repo.setMangaFont(id, fontId)
+        record(Edit(undo = { repo.setMangaFont(id, was) }, redo = { repo.setMangaFont(id, fontId) }))
     }
 
     // ---- strokes and undo ----------------------------------------------------------------------
