@@ -33,6 +33,8 @@ data class Settings(
      * null is Auto, the comic font for the target language (`StudioFonts.defaultFor`).
      */
     val readerFontId: String? = null,
+    /** Default lettering font for Studio items with no more specific override; null follows language auto. */
+    val studioDefaultFontId: String? = null,
     val sfxMode: SfxMode = SfxMode.REPLACE,
     val freeTextMode: FreeTextMode = FreeTextMode.ERASE,
     val patchQuality: Int = 100,
