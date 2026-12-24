@@ -1,6 +1,6 @@
 # Build and unit tests for every pull request into main and every push to main.
-# Nothing is published from here: no signing secrets are available to this workflow, and no APK is uploaded. The only
-# artifact is the unit-test report (HTML + summary); on a pull request its verdict is posted as one comment, updated on
+# No signed release APK is published here because signing secrets are not configured. A successful Debug build is
+# uploaded as an installable test APK, alongside the unit-test report; on a pull request its verdict is posted as one comment, updated on
 # every push. Instrumented tests need a device and are not run here (docs/TESTING.md).
 name: CI
 
@@ -100,6 +100,15 @@ jobs:
       - name: Debug build
         if: steps.tests.outcome == 'success'
         run: ./gradlew assembleDebug --no-configuration-cache
+
+      - name: Upload debug APK
+        if: steps.tests.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: panelglass-debug-apk
+          path: '**/build/outputs/apk/debug/*.apk'
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Verdict
         if: steps.tests.outcome != 'success'
