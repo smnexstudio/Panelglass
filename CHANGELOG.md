@@ -7,6 +7,14 @@ workflow publishes the version's section as the GitHub Release notes.
 
 ## [Unreleased]
 
+### Changed
+
+- **Translate whole page** no longer scrolls through the chapter: it downloads the page images and translates several at once, with the percentage and page count in the bar. Settings › Sites › Translate whole page sets pages at once, the most pages per run (unlimited by default), when to ask, Wi-Fi only, and a scroll fallback for images that cannot be downloaded. Temporary engine failures are retried by themselves.
+
+### Fixed
+
+- The whole-page counter could pass its own total, and translations at the top of a long chapter disappeared while the rest was translated.
+
 ## [0.8.0] - 2026-12-19
 
 ### Added

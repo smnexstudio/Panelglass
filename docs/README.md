@@ -48,7 +48,7 @@ _Goal: Understand the app architecture, state management, and data layers._
 2. **[Translation Flow](FLOW.md):**
    - Viewport snapshot capture (`PixelCopy`) and DOM isolation.
    - Continuous scroll tracking with 450 ms quiet-settle debouncing.
-   - Whole-page auto-scanner loop with 96 MB bitmap memory budgeting.
+   - Whole-page translation of page images, with a scroll fallback.
 3. **[Local Readers Proposal](PROPOSAL_LOCAL_READERS.md):**
    - Architectural plan for importing complex archives and system-wide screen overlays.
 
@@ -190,7 +190,7 @@ Panelglass/
 | **Patch Overlay**            | A native Android Compose layer positioned directly above the WebView that scales and scrolls patches in sync with the page.                           |
 | **ROI (Region of Interest)** | The active reading canvas; viewport areas covered by website navigation headers, floating ads, or toolbars are excluded.                              |
 | **Second Pass**              | The supplementary `PP-OCRv6` detector run to capture stylized sound effects and uncontained text missed by the comic detector.                        |
-| **Whole-Page Scan**          | An automated reading mode that scrolls the entire page step-by-step, translating each segment and caching patches under a strict 96 MB memory budget. |
+| **Whole-Page Scan**          | Translating a chapter's page images at once, scrolling only for those that cannot be downloaded. |
 | **Series Scope**             | The domain and path hierarchy used to isolate character glossaries and translation notes (e.g. `site.com/series-name`).                               |
 | **In-Place Lettering**       | Removing the original foreign script while preserving speech bubble outlines and redrawing the translated text formatted to fit the bubble geometry.  |
 | **Debug Build**              | The side-by-side development package (`com.smnexstudio.panelglass.debug`) equipped with diagnostic dump tools and verbose logging.                    |

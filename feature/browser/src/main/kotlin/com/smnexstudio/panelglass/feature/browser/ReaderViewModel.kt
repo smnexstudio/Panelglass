@@ -25,6 +25,8 @@ import com.smnexstudio.panelglass.core.model.EngineId
 import com.smnexstudio.panelglass.core.model.ImageSource
 import com.smnexstudio.panelglass.core.model.IntRect
 import com.smnexstudio.panelglass.core.model.Lang
+import com.smnexstudio.panelglass.core.model.Patch
+import com.smnexstudio.panelglass.core.pipeline.Stage
 import androidx.compose.ui.graphics.ImageBitmap
 import com.smnexstudio.panelglass.core.pipeline.RegionOfInterest
 import com.smnexstudio.panelglass.core.model.Settings
@@ -52,7 +54,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import org.json.JSONTokener
 import kotlin.math.abs
@@ -164,8 +165,6 @@ data class ScreenSession(
     val error: String? = null,
     /** The typed failure behind [error], when an engine produced it: the bottom bar offers its fix (add key, switch). */
     val failure: EngineFailure? = null,
-    /** The progress of a whole-page scan; null when no scan is running. */
-    val scan: ScanProgress? = null,
 )
 
 data class ReaderUiState(
@@ -195,6 +194,7 @@ class ReaderViewModel @Inject constructor(
     val warmup: ReaderWarmup,
     private val glossary: GlossaryRepository,
     private val localModelUse: LocalModelUse,
+    private val okHttp: okhttp3.OkHttpClient,
 ) : ViewModel(), MangaWebViewClient.Listener {
 
     private val _ui = MutableStateFlow(ReaderUiState())
@@ -218,7 +218,10 @@ class ReaderViewModel @Inject constructor(
     fun seriesSheetClosed() {
         val writes = series.takeWrites()
         if (writes.isEmpty()) return
-        if (_screen.value.active) viewModelScope.launch {
+        if (pages.active) viewModelScope.launch {
+            writes.joinAll()
+            pages.clear(); pages.start()
+        } else if (_screen.value.active) viewModelScope.launch {
             writes.joinAll()
             clearScreenPatches(); translateViewport()
         }
@@ -246,24 +249,6 @@ class ReaderViewModel @Inject constructor(
 
     val settings: StateFlow<Settings> = settingsRepo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, Settings())
 
-    // ---- whole-page scan: measuring and moving the page ---------------------------------------
-
-    /** How tall the page is now, in view pixels at the current zoom; null when the page cannot say. */
-    @Suppress("DEPRECATION")
-    suspend fun measurePage(): PageMetrics? {
-        val wv = web ?: return null
-        val raw = evalInPage("(function(){var d=document,b=d.body;return JSON.stringify({h:Math.max(d.documentElement.scrollHeight,b?b.scrollHeight:0)})})()") ?: return null
-        val text = runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull() ?: return null
-        val h = runCatching { JSONObject(text).getDouble("h") }.getOrNull() ?: return null
-        return withContext(Dispatchers.Main) { PageMetrics((h * wv.scale).toInt(), wv.height, wv.scrollY) }
-    }
-
-    /** Scrolls the page to [y] (page pixels at the current zoom). */
-    private suspend fun scrollPageTo(y: Int) = withContext(Dispatchers.Main) { web?.let { it.scrollTo(it.scrollX, y) } }
-
-    /** Where the page is scrolled to now. */
-    private suspend fun currentScrollY(): Int = withContext(Dispatchers.Main) { web?.scrollY ?: 0 }
-
     private val _screen = MutableStateFlow(ScreenSession())
     val screen: StateFlow<ScreenSession> = _screen
     /** Current WebView scroll offset, fed from the view; the overlay subtracts it to place page-space patches. */
@@ -279,26 +264,6 @@ class ReaderViewModel @Inject constructor(
     private var lastCaptureScroll: Pair<Int, Int>? = null
     private var lastViewport = Pair(0, 0)
 
-    // ---- whole-page scan ---------------------------------------------------------------------
-    /** The scan's own coroutine: one capture at a time, from the top of the page to the bottom. */
-    private var scanJob: Job? = null
-    /** True while the scan is moving the page: the scroll it makes must not start captures of its own. */
-    @Volatile private var scanning = false
-    /** True while the page is held (its patches are kept whole, under a memory budget instead of a screen count). */
-    private var holdPage = false
-    /** The page the scan is on; a page change drops the scan and its patches. */
-    private var scanPageKey: String? = null
-    /**
-     * One scan's own state: where it started and whether it scrolls back there when it ends. Each scan has its own,
-     * so cancelling a new scan cannot change what one still finishing does.
-     */
-    private class ScanRun {
-        @Volatile var startY = 0
-        /** On a normal end and on Cancel scan; not when a touch took over. */
-        @Volatile var restore = true
-    }
-    /** The run [scanJob] belongs to. */
-    private var scanRun: ScanRun? = null
     /**
      * Blocks the last capture could not read because its edge cut them, in page pixels at [deferredScale]: they are
      * what a small scroll reveals.
@@ -308,6 +273,7 @@ class ReaderViewModel @Inject constructor(
 
     /** Start: translate what is on screen now, then keep doing so as the reader scrolls. */
     fun startScreen(capture: suspend () -> ViewportCapture?) {
+        pages.clear()
         this.capture = capture
         _screen.value = ScreenSession(active = true)
         lastCaptureScroll = null
@@ -315,8 +281,7 @@ class ReaderViewModel @Inject constructor(
     }
 
     fun stopScreen() {
-        cancelScan(restore = false)
-        holdPage = false
+        pages.clear()
         loadedJob?.cancel(); loadedJob = null
         gestureJob?.cancel(); gestureJob = null
         settleJob?.cancel(); settleJob = null
@@ -334,8 +299,6 @@ class ReaderViewModel @Inject constructor(
         val zoomed = abs(scale - _zoom.value) > ZOOM_EPSILON
         _zoom.value = scale
         if (!_screen.value.active) return
-        // A scan scrolls the page itself: its captures would collide with the ones the scroll would start.
-        if (scanning) return
         // A zoom keeps every patch on its art. Once it settles the viewport is captured again: the bubbles already
         // patched are skipped, so only what zooming out brought into view (or made readable) is read.
         if (zoomed) lastCaptureScroll = null
@@ -423,7 +386,7 @@ class ReaderViewModel @Inject constructor(
                     val dup = s.patches.any { sp.duplicates(it, DUPLICATE_OVERLAP) }
                     android.util.Log.d("ScreenSession", "patch ${sp.left},${sp.top} ${sp.width}x${sp.height} scroll=${c.scrollX},${c.scrollY} dup=$dup")
                     if (dup) s
-                    else s.copy(patches = keepPatches(s.patches.filter { !it.duplicates(sp, DUPLICATE_OVERLAP) } + sp, c.scrollY, h, c.scale))
+                    else s.copy(patches = prune(s.patches.filter { !it.duplicates(sp, DUPLICATE_OVERLAP) } + sp, c.scrollY, h, c.scale))
                 }
             }
             layoutNow = c.layoutNow ?: layoutNow
@@ -448,151 +411,90 @@ class ReaderViewModel @Inject constructor(
         return StepOutcome(captured = true, failure = failure, pending = c.pending, pendingNow = c.pendingNow)
     }
 
-    // ---- whole-page scan ------------------------------------------------------------------------
+    // ---- whole-page translation -------------------------------------------------------------------
 
-    /**
-     * Translates the whole page: the page is scrolled from the top to the bottom and every stop is translated
-     * with the same machinery as the continuous mode. The patches stay while the user stays on the page.
-     */
+    private val pageHost = object : PageHost {
+        private val fetcher by lazy {
+            PageImageFetcher(
+                okHttp,
+                cookies = { android.webkit.CookieManager.getInstance().getCookie(it) },
+                blocked = { _ui.value.adBlockEnabled && blockLists.list.value.blocksHost(it) },
+            )
+        }
+
+        override fun config() = _ui.value.config
+        override fun settings() = this@ReaderViewModel.settings.value
+        override fun pageUrl() = _ui.value.url
+        override fun metered() = context.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == true
+        override fun userAgent() = web?.settings?.userAgentString.orEmpty()
+
+        override suspend fun scan(): PageScan? {
+            val raw = evalInPage("window.__mt ? __mt.pageImages() : null") ?: return null
+            val text = runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull() ?: return null
+            // The overlay is placed with the live scroll and zoom, which a page that never moved has not reported.
+            withContext(Dispatchers.Main) {
+                @Suppress("DEPRECATION")
+                web?.let { _scroll.value = Pair(it.scrollX, it.scrollY); _zoom.value = it.scale }
+            }
+            return PagePlan.parse(text)
+        }
+
+        override suspend fun download(url: String, pageUrl: String, userAgent: String) =
+            withContext(Dispatchers.IO) { fetcher.fetch(url, pageUrl, userAgent) }
+
+        override suspend fun translate(
+            bitmap: Bitmap, cfg: TranslateConfig, imageId: String, roi: RegionOfInterest?, wholePage: Boolean,
+            bypassCache: Boolean, onStage: (Stage) -> Unit, onPatch: (Patch) -> Unit,
+        ) = pipeline.translate(
+            ImageSource.Native(bitmap), cfg, imageId = imageId, onStage = onStage, roi = roi,
+            bypassCache = bypassCache, wholePage = wholePage, onPatch = onPatch,
+        )
+
+        override suspend fun capture(): ViewportCapture? {
+            val cap = this@ReaderViewModel.capture ?: return null
+            repeat(3) { cap()?.let { return it }; delay(1_000L) }
+            return null
+        }
+
+        override suspend fun scrollTo(y: Int) { withContext(Dispatchers.Main) { web?.let { it.scrollTo(it.scrollX, y) } } }
+        override suspend fun scrollY() = withContext(Dispatchers.Main) { web?.scrollY ?: 0 }
+        @Suppress("DEPRECATION")
+        override suspend fun scale() = withContext(Dispatchers.Main) { web?.scale ?: 1f }
+        override suspend fun shrink(key: String, factor: Float) {
+            evalInPage("window.__mt && __mt.shrink(${JSONObject.quote(key)}, $factor)")
+        }
+        override suspend fun unshrink() { evalInPage("window.__mt && __mt.unshrink()") }
+        override fun keepScreenOn(on: Boolean) { web?.let { v -> v.post { v.keepScreenOn = on } } }
+        override fun ownControls(width: Int): IntRect {
+            return StatusDiscSpec.rectIn(width, context.resources.displayMetrics.density)
+        }
+    }
+
+    private val pages = WholePageTranslator(viewModelScope, pageHost)
+    val pageRun: StateFlow<PageRun> get() = pages.run
+    val pageBitmaps = PatchBitmaps()
+
+    /** Translates every page image of the page. The continuous screen translation ends: one of the two draws. */
     fun startFullPage(capture: suspend () -> ViewportCapture?) {
-        if (_ui.value.config == null) return
-        if (scanRunning) return
-        if (!_screen.value.active) {
-            this.capture = capture
-            _screen.value = ScreenSession(active = true)
-            lastCaptureScroll = null
-        }
-        holdPage = true
-        scanPageKey = PageScanPlan.pageKey(_ui.value.url)
-        // The scan does its own capturing: the ones the screen would start on its own are dropped.
-        settleJob?.cancel(); settleJob = null
-        screenJob?.cancel(); screenJob = null
-        loadedJob?.cancel(); loadedJob = null
-        gestureJob?.cancel(); gestureJob = null
-        // A scan cancelled a moment ago may still be scrolling back: it finishes first, so its restore cannot land
-        // in the middle of this one.
-        val previous = scanJob
-        val run = ScanRun()
-        scanRun = run
-        scanJob = viewModelScope.launch {
-            previous?.join()
-            runScan(run)
-        }
+        if (_ui.value.config == null || pages.running) return
+        // Starting again after a finished run keeps what it translated and takes what is left.
+        if (!pages.active) stopScreen()
+        this.capture = capture
+        pages.start()
     }
 
-    /** Whether a scan is running and has not been asked to stop. */
-    private val scanRunning: Boolean get() = scanJob?.let { it.isActive && !it.isCancelled } == true
+    /** How many page images a run would start with (at most the per-run limit). */
+    suspend fun countPages(): Int =
+        pageHost.scan()?.let { scan ->
+            val max = settings.value.scanMaxPages.takeIf { it > 0 } ?: Int.MAX_VALUE
+            minOf(PagePlan.pages(scan).size, max)
+        } ?: 0
 
-    /**
-     * Stops a running scan. [restore] scrolls the page back to where the scan started (the Cancel button does;
-     * a touch on the page does not, because the user took over).
-     */
-    fun cancelScan(restore: Boolean = true) {
-        if (!scanRunning) return
-        scanRun?.restore = restore
-        scanJob?.cancel()
-    }
+    /** Stops a running whole-page translation; what is translated stays. */
+    fun cancelScan() = pages.cancel()
 
-    /** A touch on the page during a scan: the user took over, so the page is not scrolled back. */
-    fun onUserTouch() = cancelScan(restore = false)
-
-    /**
-     * The scan itself: scroll, settle, translate, next. One capture at a time, from the top of the page to the
-     * bottom, and back to where it started.
-     */
-    private suspend fun runScan(run: ScanRun) {
-        scanning = true
-        withContext(Dispatchers.Main) { web?.keepScreenOn = true }
-        run.startY = withContext(Dispatchers.Main) { web?.scrollY ?: 0 }
-        var gaps = 0
-        try {
-            val first = measurePage()
-            if (first == null) {
-                _screen.update { it.copy(error = context.getString(UiR.string.reader_capture_failed)) }
-                return
-            }
-            // A page that does not scroll as a window: only what is on screen can be translated.
-            if (PageScanPlan.maxScrollY(first.pageHeight, first.viewportHeight) == 0) {
-                scanStep()
-                _screen.update { it.copy(error = context.getString(UiR.string.reader_scan_no_scroll)) }
-                return
-            }
-            var y = 0
-            var step = 0
-            var metrics: PageMetrics = first
-            while (step < PageScanPlan.MAX_STEPS) {
-                scrollPageTo(y)
-                delay(SCAN_SETTLE_MS)
-                // The first move away from the top did not happen: the page scrolls inside an element, not as a
-                // window. The top, already translated, is all the scan can do (without this, every stop captured
-                // the same screen again).
-                if (step == 1 && !PageScanPlan.moved(y, currentScrollY())) {
-                    _screen.update { it.copy(error = context.getString(UiR.string.reader_scan_no_scroll)) }
-                    return
-                }
-                metrics = measurePage() ?: metrics
-                _screen.update { it.copy(scan = ScanProgress(step + 1, PageScanPlan.steps(metrics.pageHeight, metrics.viewportHeight), gaps)) }
-                val outcome = scanStep()
-                val f = outcome.failure
-                // These end the scan at once: the bottom bar already offers their fix.
-                if (PageScanPlan.endsScan(f)) return
-                // No capture at all: the app is not on screen (PixelCopy needs it).
-                if (!outcome.captured) {
-                    _screen.update { it.copy(error = context.getString(UiR.string.reader_scan_paused)) }
-                    return
-                }
-                if (f != null) gaps++
-                val max = PageScanPlan.maxScrollY(metrics.pageHeight, metrics.viewportHeight)
-                if (y >= max) {
-                    // The bottom of the page: a lazy page may still grow, so it is measured once more.
-                    delay(SCAN_BOTTOM_WAIT_MS)
-                    val again = measurePage()
-                    val newMax = if (again == null) max else PageScanPlan.maxScrollY(again.pageHeight, again.viewportHeight)
-                    if (!PageScanPlan.grew(y, newMax)) break
-                    metrics = again ?: metrics
-                    y = PageScanPlan.nextStop(y, newMax, metrics.viewportHeight)
-                } else {
-                    y = PageScanPlan.nextStop(y, max, metrics.viewportHeight)
-                }
-                step++
-            }
-            if (gaps > 0) {
-                _screen.update { it.copy(error = context.getString(UiR.string.reader_scan_gaps, gaps)) }
-            }
-        } finally {
-            scanning = false
-            withContext(NonCancellable) {
-                withContext(Dispatchers.Main) { web?.keepScreenOn = false }
-                _screen.update { it.copy(scan = null, working = false) }
-                // The page goes back to where the scan started: on a normal end, and on a cancel by the button.
-                // A cancel by a touch keeps the place the user took over at (this run's restore is false then).
-                if (run.restore) scrollPageTo(run.startY)
-            }
-        }
-    }
-
-    /**
-     * One stop of the scan: capture and translate what is on screen. A capture that did not come back (the app is
-     * not on screen) and a transient failure are both tried again; the rest is left to the caller.
-     */
-    private suspend fun scanStep(): StepOutcome {
-        var o = translateViewportOnce(followUps = false)
-        var tries = 0
-        while (!o.captured && tries < 2) { delay(1_000L); o = translateViewportOnce(false); tries++ }
-        tries = 0
-        while (PageScanPlan.isTransient(o.failure) && tries < 2) { delay(2_000L * (tries + 1)); o = translateViewportOnce(false); tries++ }
-        if (o.captured && o.failure == null && o.pending > 0) {
-            // Images were still downloading: wait for them (bounded), then capture the same place again (the
-            // bubbles already patched are skipped).
-            val until = now() + SCAN_LOAD_WAIT_MS
-            while (now() < until && (o.pendingNow?.invoke() ?: 0) > 0) delay(500L)
-            o = translateViewportOnce(false)
-        }
-        return o
-    }
-
-    /** The clock of the scan's waits; a seam for tests. */
-    internal var now: () -> Long = System::currentTimeMillis
+    /** A touch on the page while the app scrolls it: the user takes over. */
+    fun onUserTouch() = pages.onUserTouch()
 
     private var loadedJob: Job? = null
 
@@ -628,8 +530,6 @@ class ReaderViewModel @Inject constructor(
      * shows something else, the patches on screen are dropped and it is translated again.
      */
     fun onGestureEnd() {
-        // A scan moves the page itself: a gesture of its own would be compared against the wrong viewport.
-        if (scanning) return
         if (!_screen.value.active) return
         gestureJob?.cancel()
         gestureJob = viewModelScope.launch {
@@ -653,8 +553,6 @@ class ReaderViewModel @Inject constructor(
     /** From the WebView: its width changed (rotation). The page is laid out anew, so the patches are dropped and the new viewport translated once it settles. */
     fun onViewportResized() {
         if (!_screen.value.active) return
-        cancelScan(restore = false)
-        holdPage = false
         screenJob?.cancel(); loadedJob?.cancel(); gestureJob?.cancel()
         _screen.update { it.copy(patches = emptyList(), working = false) }
         lastCaptureScroll = null; lastThumb = null; emptyRetriedAt = null
@@ -722,7 +620,7 @@ class ReaderViewModel @Inject constructor(
         viewModelScope.launch {
             settingsRepo.setModel(EngineId.GEMINI, model)
             knownModel = EngineId.GEMINI to model
-            startScreen(capture)
+            retry(capture)
         }
     }
 
@@ -733,25 +631,6 @@ class ReaderViewModel @Inject constructor(
     private fun prune(patches: List<ScreenPatch>, scrollY: Int, viewportH: Int, scale: Float): List<ScreenPatch> {
         val keep = viewportH * KEEP_SCREENS
         return patches.filter { val r = it.rectAt(scale); r.bottom >= scrollY - keep && r.top <= scrollY + viewportH + keep }
-    }
-
-    /**
-     * Which patches to keep. While a page is held (a whole-page scan), they are kept whole under a memory budget:
-     * the ones farthest from the viewport go first. Otherwise the usual few screens are kept and the rest are
-     * re-made on return.
-     */
-    private fun keepPatches(patches: List<ScreenPatch>, scrollY: Int, viewportH: Int, scale: Float): List<ScreenPatch> {
-        if (!holdPage) return prune(patches, scrollY, viewportH, scale)
-        val viewportCentre = scrollY + viewportH / 2
-        return PageScanPlan.evictFarthest(
-            patches,
-            PAGE_PATCH_BUDGET_BYTES,
-            bytes = { it.image.width.toLong() * it.image.height * 4L },
-            distance = { p ->
-                val r = p.rectAt(scale)
-                abs((r.top + r.height / 2) - viewportCentre)
-            },
-        )
     }
 
     private var bypassCacheOnce = false
@@ -791,20 +670,26 @@ class ReaderViewModel @Inject constructor(
             val next = cfg.copy(src = lang)
             _ui.update { it.copy(config = next) }
             prewarm(next)
-            if (_screen.value.active) {
-                // A scan started before the language was known starts again in the right language, rather than
-                // being stopped without a word.
-                val rescan = scanRunning
+            if (pages.active) {
+                // A run started before the language was known starts again in the right one.
+                val rerun = pages.running
+                pages.clear()
+                if (rerun) pages.start()
+            } else if (_screen.value.active) {
                 clearScreenPatches()
-                val cap = capture
-                if (rescan && cap != null) startFullPage(cap) else translateViewport()
+                translateViewport()
             }
         }
     }
 
     /** Re-translate what is on screen: fresh OCR and a fresh engine call (the patch cache is skipped), same engine or a new one. */
     fun retranslateScreen(capture: suspend () -> ViewportCapture?) {
-        cancelScan(restore = false)
+        if (pages.active) {
+            pages.clear()
+            this.capture = capture
+            pages.start(bypassCache = true)
+            return
+        }
         if (!_screen.value.active) { startScreen(capture); bypassCacheOnce = true; translateViewport(); return }
         screenJob?.cancel()
         _screen.update { it.copy(patches = emptyList(), regions = 0, error = null, failure = null) }
@@ -814,8 +699,6 @@ class ReaderViewModel @Inject constructor(
 
     /** Layout changed underneath (new page): forget page-space patches; the next settle re-translates. */
     fun clearScreenPatches() {
-        cancelScan(restore = false)
-        holdPage = false
         screenJob?.cancel()
         lastCaptureScroll = null
         _screen.update { if (it.active) it.copy(patches = emptyList(), working = false, regions = 0, error = null, failure = null) else it }
@@ -980,7 +863,7 @@ class ReaderViewModel @Inject constructor(
     fun downloadPacksAndRetry(tags: List<String>, capture: suspend () -> ViewportCapture?) {
         viewModelScope.launch {
             _screen.update { it.copy(working = true, failure = null, error = context.getString(UiR.string.pack_downloading)) }
-            if (packs.downloadNow(tags)) startScreen(capture)
+            if (packs.downloadNow(tags)) retry(capture)
             else _screen.update {
                 it.copy(working = false, error = context.getString(UiR.string.pack_failed),
                     failure = EngineFailure.Unavailable(EngineId.GOOGLE, context.getString(UiR.string.pack_failed)))
@@ -992,7 +875,15 @@ class ReaderViewModel @Inject constructor(
         val cfg = _ui.value.config?.copy(engineId = EngineId.GOOGLE) ?: return
         _ui.update { it.copy(config = cfg) }
         knownModel = EngineId.GOOGLE to ""
-        startScreen(capture)
+        retry(capture)
+    }
+
+    /** After a failure was fixed: the kind of translation that hit it starts again. */
+    private fun retry(capture: suspend () -> ViewportCapture?) {
+        if (!pages.active) return startScreen(capture)
+        pages.cancel()
+        this.capture = capture
+        pages.start()
     }
 
     /** An engine chosen before [attach] built the config (the launch intent's `engine` extra) waits here. */
@@ -1039,6 +930,7 @@ class ReaderViewModel @Inject constructor(
     // ---- MangaWebViewClient.Listener -------------------------------------------------------
 
     override fun onPageStarted(url: String) {
+        pages.clear()
         clearScreenPatches()
         pageText.onPageStarted()
         _ui.update { it.copy(url = url, stripDismissed = false, canGoBack = web?.canGoBack() == true, progress = minOf(it.progress, 10)) }
@@ -1070,7 +962,7 @@ class ReaderViewModel @Inject constructor(
 
     override fun onProgressUrl(url: String) {
         // A single-page-app chapter change with no page load: the patches of the old chapter are void.
-        if (holdPage && PageScanPlan.pageKey(url) != scanPageKey) clearScreenPatches()
+        if (pages.active && PagePlan.pageKey(url) != PagePlan.pageKey(_ui.value.url)) pages.clear()
         _ui.update { it.copy(url = url, canGoBack = web?.canGoBack() == true) }
     }
 
@@ -1105,14 +997,5 @@ class ReaderViewModel @Inject constructor(
         const val GESTURE_SETTLE_MS = 800L
         /** After a rotation, time for the page to lay itself out again before it is captured. */
         const val RESIZE_SETTLE_MS = 1_200L
-        // ---- whole-page scan ---------------------------------------------------------------------
-        /** Time the page is given to settle after a scroll before it is captured. */
-        const val SCAN_SETTLE_MS = 700L
-        /** Time at the bottom of the page, to see whether a lazy page grew. */
-        const val SCAN_BOTTOM_WAIT_MS = 1_500L
-        /** How long a scan waits for images that were still downloading. */
-        const val SCAN_LOAD_WAIT_MS = 15_000L
-        /** Memory the held page's patches may take; the farthest from the viewport go first. */
-        const val PAGE_PATCH_BUDGET_BYTES = 96L * 1024 * 1024
     }
 }

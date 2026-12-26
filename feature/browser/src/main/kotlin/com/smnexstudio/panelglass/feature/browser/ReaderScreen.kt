@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import com.smnexstudio.panelglass.core.model.EngineId
+import com.smnexstudio.panelglass.core.model.ScanConfirm
 import com.smnexstudio.panelglass.core.model.Lang
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -123,8 +124,10 @@ fun ReaderScreen(
     var seriesSheet by remember { mutableStateOf(false) }
     val seriesTerms by vm.seriesTerms.collectAsStateWithLifecycle()
     val seriesNotes by vm.seriesNotes.collectAsStateWithLifecycle()
-    // The number of screens a whole-page scan would translate; not null means the confirm dialog is up.
+    // The number of pages a whole-page translation would take; not null means the confirm dialog is up.
     var confirmScan by remember { mutableStateOf<Int?>(null) }
+    val pageRun by vm.pageRun.collectAsStateWithLifecycle()
+    val appSettings by vm.settings.collectAsStateWithLifecycle()
 
     LaunchedEffect(initialEngine) {
         if (!initialEngine.isNullOrBlank()) {
@@ -191,7 +194,7 @@ fun ReaderScreen(
     }
     // Off screen (Settings on top) the page keeps loading but its timers and media stop; the view model destroys it
     // when the reader is closed for good.
-    DisposableEffect(Unit) { onDispose { vm.cancelScan(restore = false); webView.onPause() } }
+    DisposableEffect(Unit) { onDispose { vm.cancelScan(); webView.onPause() } }
 
     // Translate-on-open (settings or the site): start once; Stop is then the user's to keep.
     LaunchedEffect(autoStart, ui.config != null) {
@@ -201,12 +204,16 @@ fun ReaderScreen(
         }
     }
 
-    // Starts a whole-page scan. An engine that needs a key or runs on the device may cost a lot, so it asks first.
+    // Starts a whole-page translation, asking first when the setting says so.
     val requestScan: suspend () -> Unit = {
-        val m = vm.measurePage()
-        val steps = m?.let { PageScanPlan.steps(it.pageHeight, it.viewportHeight) } ?: 1
+        val pages = vm.countPages()
         val engine = ui.config?.engineId
-        if (engine != null && (engine.needsKey || engine.isLocalLlm)) confirmScan = steps
+        val ask = when (appSettings.scanConfirm) {
+            ScanConfirm.ALWAYS -> true
+            ScanConfirm.NEVER -> false
+            ScanConfirm.COSTLY -> engine != null && (engine.needsKey || engine.isLocalLlm)
+        }
+        if (ask && pages > 0) confirmScan = pages
         else vm.startFullPage { captureViewport(webView) }
     }
 
@@ -219,7 +226,7 @@ fun ReaderScreen(
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                stringResource(UiR.string.reader_scan_confirm_body, steps, vm.engineLabel().substringBefore(" ·")),
+                pluralStringResource(UiR.plurals.reader_pages_confirm_body, steps, steps, vm.engineLabel().substringBefore(" ·")),
                 fontFamily = Jakarta, fontSize = 12.5.sp, lineHeight = 17.sp, color = Tokens.InkSoft,
             )
             Spacer(Modifier.height(18.dp))
@@ -318,6 +325,7 @@ fun ReaderScreen(
         Box(Modifier.weight(1f).fillMaxWidth()) {
             AndroidView(factory = { (webView.parent as? ViewGroup)?.removeView(webView); webView }, modifier = Modifier.fillMaxSize())
             ScreenOverlayLayer(screen, scroll, zoom)
+            PageOverlayLayer(pageRun, scroll, zoom, vm.pageBitmaps)
             // Browser-style load bar, laid over the page so it never resizes the WebView.
             LoadBar(ui.progress, Modifier.align(Alignment.TopCenter))
         }
@@ -325,7 +333,7 @@ fun ReaderScreen(
         // ---- persistent bottom bar ----------------------------------------------------------
         HorizontalDivider(thickness = 1.dp, color = Tokens.InkRaised)
         Column(Modifier.fillMaxWidth().background(Tokens.Ink).navigationBarsPadding()) {
-            val failure = screen.failure
+            val failure = screen.failure ?: pageRun.failure
             // A Gemini model to offer in place of the one that failed. Never a request: the key's last model list and
             // what this app's own calls saw decide it (ReaderViewModel.alternativeModel).
             val alternative by produceState<String?>(null, failure) {
@@ -365,7 +373,25 @@ fun ReaderScreen(
             // Both states keep one height: a bar that changes height resizes the WebView, and a reader that centres
             // its page (bilibili) then moves the art under patches already made (11 px on a phone: the first
             // capture ran at the idle bar's height, the patches showed at the active one's).
-            if (screen.active) {
+            if (pageRun.active) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = BAR_ROW_HEIGHT).padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val trouble = !pageRun.running && (pageRun.failed > 0 || pageRun.message != null || pageRun.failure != null)
+                    Column(Modifier.weight(1f)) {
+                        Text(pageRunText(pageRun, vm::failureMessage), style = MaterialTheme.typography.bodyMedium, color = if (trouble) Tokens.Error else Tokens.Bg)
+                        Text(vm.engineLabel(), style = MaterialTheme.typography.labelSmall, color = Tokens.InkFaint)
+                    }
+                    if (pageRun.running) TextAction(stringResource(UiR.string.action_cancel), Tokens.Yellow) { vm.cancelScan() }
+                    else {
+                        if (pageRun.remaining > 0 || pageRun.failed > 0 || pageRun.done < pageRun.total) {
+                            TextAction(stringResource(UiR.string.reader_pages_continue), Tokens.Yellow) { vm.startFullPage { captureViewport(webView) } }
+                        }
+                        TextAction(stringResource(UiR.string.reader_stop), Tokens.Yellow) { vm.stopScreen() }
+                    }
+                }
+            } else if (screen.active) {
                 // screen session: (status) Translating screen… / N regions on screen   [ Stop ]
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = BAR_ROW_HEIGHT).padding(horizontal = 16.dp, vertical = 8.dp),
@@ -381,7 +407,6 @@ fun ReaderScreen(
                     Column(Modifier.weight(1f)) {
                         Text(
                             when {
-                                screen.scan != null -> stringResource(UiR.string.reader_scan_progress, screen.scan!!.step, screen.scan!!.steps)
                                 screen.working -> stringResource(UiR.string.reader_translating)
                                 screen.error != null -> screen.error!!
                                 else -> pluralStringResource(UiR.plurals.reader_patches, screen.patches.size, screen.patches.size)
@@ -391,10 +416,7 @@ fun ReaderScreen(
                         )
                         Text( vm.engineLabel(), style = MaterialTheme.typography.labelSmall, color = Tokens.InkFaint)
                     }
-                    // A running scan has its own action: Cancel scan keeps the session and the patches, and scrolls
-                    // the page back to where the scan started. Without a scan the action is the plain Stop.
-                    if (screen.scan != null) TextAction(stringResource(UiR.string.reader_scan_cancel), Tokens.Yellow) { vm.cancelScan() }
-                    else TextAction(stringResource(UiR.string.reader_stop), Tokens.Yellow) { vm.stopScreen() }
+                    TextAction(stringResource(UiR.string.reader_stop), Tokens.Yellow) { vm.stopScreen() }
                 }
             } else {
                 // idle: [ Start ] Gemini 2.5 Flash · JA → EN — the engine is chosen in Settings, the label only reports it.
@@ -416,6 +438,24 @@ fun ReaderScreen(
             }
         }
     }
+}
+
+@Composable
+private fun pageRunText(run: PageRun, reason: (EngineFailure) -> String): String {
+    val counts = pluralStringResource(UiR.plurals.reader_pages_progress, run.total, run.percent, run.done, run.total)
+    val waiting = run.waiting?.let { stringResource(UiR.string.reader_pages_waiting, reason(it), run.waitSeconds) }
+    val why = run.failure?.takeIf { !run.running }?.let { reason(it) }
+    val note = when (run.message) {
+        RunMessage.WIFI_ONLY -> return stringResource(UiR.string.reader_pages_wifi)
+        RunMessage.NO_PAGES -> return stringResource(UiR.string.reader_pages_none)
+        RunMessage.PAUSED -> stringResource(UiR.string.reader_scan_paused)
+        RunMessage.STOPPED -> stringResource(UiR.string.error_translation_failed)
+        null -> null
+    }
+    val scrolling = if (run.phase == RunPhase.SCROLLING) stringResource(UiR.string.reader_pages_scrolling, counts) else counts
+    val failed = if (run.failed > 0 && !run.running) pluralStringResource(UiR.plurals.reader_pages_failed, run.failed, run.failed) else null
+    val remaining = if (run.remaining > 0 && !run.running) pluralStringResource(UiR.plurals.reader_pages_remaining, run.remaining, run.remaining) else null
+    return listOfNotNull(scrolling, waiting, failed, why, remaining, note).joinToString(" · ")
 }
 
 /** Height of the bottom bar's row in every state (the Start pill's row is the tallest, at about 62 dp). */

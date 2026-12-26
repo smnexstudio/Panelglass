@@ -45,6 +45,11 @@ nothing is saved until you add it.
 With Gemini or Custom AI, the provider's own privacy policy and terms apply to what you send them. Requests go
 straight from your phone to the provider, over HTTPS.
 
+**Translate whole page** (reader ⋮ › Translate whole page) downloads the page's comic images again from the site's own
+image hosts, with the site's cookies and the page address as referrer, as the browser itself would. The images are held
+in memory while they are translated and are not saved; only the translated patches go to the app's cache. What is then
+sent to an engine is the same as in the table above. Pages that cannot be downloaded are read from the screen.
+
 **Translate page** (reader ⋮ › Translate page) identifies and translates the page's text on the phone with ML Kit:
 the page text is not sent anywhere.
 

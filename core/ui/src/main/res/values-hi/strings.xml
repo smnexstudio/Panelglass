@@ -223,13 +223,8 @@
     <string name="app_language">भाषा</string>
     <string name="reader_translate_page">पेज का अनुवाद करें</string>
     <string name="reader_translate_whole_page">पूरा पेज अनुवाद करें</string>
-    <string name="reader_scan_progress">पेज स्कैन हो रहा है… %2$d में से %1$d</string>
-    <string name="reader_scan_cancel">स्कैन रद्द करें</string>
-    <string name="reader_scan_gaps">पेज के जो हिस्से अनुवाद नहीं हुए: %1$d</string>
-    <string name="reader_scan_no_scroll">यह पेज पूरा एक साथ स्क्रॉल नहीं होता, इसलिए केवल दिखने वाला हिस्सा अनुवाद हुआ</string>
     <string name="reader_scan_paused">स्कैन रुका: चलते समय ऐप खुला रखें</string>
     <string name="reader_scan_confirm_title">पूरा पेज अनुवाद करें?</string>
-    <string name="reader_scan_confirm_body">लगभग %1$d स्क्रीन एक के बाद एक %2$s से अनुवाद होंगी। इससे आपके प्रोवाइडर का काफ़ी कोटा खर्च हो सकता है, या डिवाइस पर समय लग सकता है।</string>
     <string name="reader_scan_start">अनुवाद करें</string>
     <string name="pt_detect">भाषा पहचानें</string>
     <string name="pt_detected">%1$s (पहचानी गई)</string>
@@ -870,4 +865,38 @@
     <string name="key_wait_minutes">%1$d मि.</string>
     <string name="studio_rotation_note">बबल के अंदर के अक्षरों को घुमाता है।</string>
     <string name="studio_rotation_reset">घुमाव रीसेट करें</string>
+    <string name="reader_pages_scrolling">Scrolling · %1$s</string>
+    <string name="reader_pages_continue">Continue</string>
+    <string name="reader_pages_wifi">Waiting for Wi-Fi: this is set to download on Wi-Fi only</string>
+    <string name="reader_pages_none">No page images to download here</string>
+    <string name="set_scan_at_once">Pages at once</string>
+    <string name="set_scan_max">Max pages per run</string>
+    <string name="set_scan_unlimited">Unlimited</string>
+    <string name="reader_pages_waiting">%1$s · retrying in %2$d s</string>
+    <string name="set_scan_confirm">Ask before starting</string>
+    <string name="set_scan_confirm_always">Always</string>
+    <string name="set_scan_confirm_costly">Paid or on-device engines</string>
+    <string name="set_scan_confirm_never">Never</string>
+    <string name="set_scan_wifi">Download on Wi-Fi only</string>
+    <string name="set_scan_wifi_note">Page images are fetched only on unmetered networks</string>
+    <string name="set_scan_fallback">Scroll scan when download fails</string>
+    <string name="set_scan_fallback_note">The app scrolls to pages it could not download and reads them on screen</string>
+    <string name="set_scan_zoom">Zoom out while scanning</string>
+    <string name="set_scan_zoom_note">Fits more on screen, never below the image\'s own resolution</string>
+    <plurals name="reader_pages_progress">
+        <item quantity="one">%1$d%% · %2$d of %3$d page</item>
+        <item quantity="other">%1$d%% · %2$d of %3$d pages</item>
+    </plurals>
+    <plurals name="reader_pages_failed">
+        <item quantity="one">%1$d page failed</item>
+        <item quantity="other">%1$d pages failed</item>
+    </plurals>
+    <plurals name="reader_pages_remaining">
+        <item quantity="one">%1$d more page: tap Continue</item>
+        <item quantity="other">%1$d more pages: tap Continue</item>
+    </plurals>
+    <plurals name="reader_pages_confirm_body">
+        <item quantity="one">About %1$d page will be translated with %2$s. This can use a lot of your provider\'s quota, or take a while on the device.</item>
+        <item quantity="other">About %1$d pages will be translated with %2$s. This can use a lot of your provider\'s quota, or take a while on the device.</item>
+    </plurals>
 </resources>
