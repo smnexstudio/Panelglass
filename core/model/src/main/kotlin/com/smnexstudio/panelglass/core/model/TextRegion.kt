@@ -66,6 +66,8 @@ data class TextRegion(
     /** The balloon around this text when a detector found one: the space the translation may use, in page pixels. */
     val container: IntRect? = null,
     val state: ReadState = ReadState.READ,
+    /** The detector saw this text in a speech bubble (not merely on a plain background). */
+    val inBubble: Boolean = false,
 ) {
     /** Built from [ReadState.UNREAD] lines: the engine reads this region from its crop. */
     val unread: Boolean get() = state == ReadState.UNREAD

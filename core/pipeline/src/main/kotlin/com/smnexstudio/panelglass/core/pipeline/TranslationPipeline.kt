@@ -20,6 +20,8 @@ import com.smnexstudio.panelglass.core.model.PageResult
 import com.smnexstudio.panelglass.core.model.Patch
 import com.smnexstudio.panelglass.core.model.ReadState
 import com.smnexstudio.panelglass.core.model.RegionKind
+import com.smnexstudio.panelglass.core.model.NonBubbleFilter
+import com.smnexstudio.panelglass.core.model.NonBubbleText
 import com.smnexstudio.panelglass.core.model.SfxMode
 import com.smnexstudio.panelglass.core.model.SkipReason
 import com.smnexstudio.panelglass.core.model.TextRegion
@@ -168,7 +170,7 @@ class TranslationPipeline @Inject constructor(
         // Always a viewport snapshot: the reader's PixelCopy of the WebView, never a downloaded page.
         val native = (source as? ImageSource.Native)?.handle as? Bitmap ?: throw IllegalArgumentException("Unreadable image source")
         val cfg = series.resolve(baseCfg)
-        val hash = nativeHash(native)
+        val hash = nativeHash(native) + (if (cfg.nonBubbleText == NonBubbleText.ALL) "" else "-" + cfg.nonBubbleText.name)
         val cacheKey = patchCache.key(hash, cfg.src, cfg.tgt, cfg.engineId, PIPELINE_VERSION, cfg.fontId, SeriesResolver.digest(cfg))
         (if (bypassCache) null else patchCache.get(cacheKey))?.let { hit ->
             hit.patches.forEach(onPatch)
@@ -208,10 +210,14 @@ class TranslationPipeline @Inject constructor(
                 // A viewport is a window onto a page: containers cut by its edge are partial and are dropped.
                 detection.detectAll(
                     src, cfg.src, dropEdgeCut = true, roi = roi, deferred = deferred, read = read,
-                    keepUnreadable = cfg.sfxMode == SfxMode.REPLACE,
+                    // Nothing can read it, so it is an effect: kept out unless everything is translated.
+                    keepUnreadable = cfg.sfxMode == SfxMode.REPLACE && cfg.nonBubbleText == NonBubbleText.ALL,
                 )
             }
-            val regions = detected.filter { it.text.isNotBlank() && it.bbox.area >= 16 }.toMutableList()
+            val usable = detected.filter { it.text.isNotBlank() && it.bbox.area >= 16 }
+            // Text left as drawn: never sent, erased or lettered. What a cloud engine reads is judged after reading.
+            val (left, kept) = usable.partition { !it.unread && NonBubbleFilter.skip(it.text, it.inBubble, cfg.nonBubbleText) }
+            val regions = kept.toMutableList()
             val detectedAt = elapsed(started)
             dump?.page(native)
             if (regions.isEmpty()) {
@@ -225,7 +231,7 @@ class TranslationPipeline @Inject constructor(
             // ---- translate + render --------------------------------------------------------------
             val patches = ArrayList<Patch>()
             var renderMs = 0L
-            val outcome = translateGroups(regions, crops, cfg, priorContext, started, onStage) { group, translated ->
+            val outcome = translateGroups(regions, crops, cfg, priorContext, started, onStage, leaveOutside = true) { group, translated ->
                 // ---- render + encode: the engine call is spent, so this group is finished even if cancelled --
                 val renderStart = elapsed(started)
                 withContext(NonCancellable) {
@@ -246,7 +252,8 @@ class TranslationPipeline @Inject constructor(
                                 }
                                 continue
                             }
-                            val avoid = regions.filterIndexed { j, _ -> j != i }.flatMap { listOfNotNull(it.bbox, it.container) }
+                            // Other text's room, the text left as drawn included: a widened translation keeps out of it.
+                            val avoid = (regions.filterIndexed { j, _ -> j != i } + left).flatMap { listOfNotNull(it.bbox, it.container) }
                             val patch = renderer.render(canvas, region, text, cfg, energy, avoid, debug = dump?.let { d -> { s: String -> d.note(i, s) } }) ?: continue
                             dump?.patch(i, patch)
                             patches += patch
@@ -296,6 +303,8 @@ class TranslationPipeline @Inject constructor(
     private suspend fun translateGroups(
         regions: MutableList<TextRegion>, crops: Map<Int, Bitmap>, cfg: TranslateConfig, priorContext: List<ContextPair>,
         started: Long, onStage: (Stage) -> Unit, timeoutMs: Long = stageTimeoutMs,
+        /** The reader leaves text outside bubbles as the setting says; the Studio translates everything. */
+        leaveOutside: Boolean = false,
         onGroup: suspend (group: List<Int>, translated: Array<String?>) -> Unit,
     ): GroupsOutcome {
         val groups = TranslateGroups.plan(cfg.engineId, regions)
@@ -321,7 +330,12 @@ class TranslationPipeline @Inject constructor(
             group.forEachIndexed { k, idx ->
                 translated[idx] = out[k]?.text?.takeIf { it.isNotBlank() }
                 // What the engine read replaces the placeholder: continuity context, the dump, and the glyph size.
-                if (regions[idx].unread) regions[idx] = withReading(regions[idx], out[k]?.source, cfg.src)
+                val region = regions[idx]
+                if (region.unread) {
+                    val source = out[k]?.source.orEmpty()
+                    if (leaveOutside && NonBubbleFilter.skip(source, region.inBubble, cfg.nonBubbleText)) translated[idx] = null
+                    regions[idx] = withReading(region, out[k]?.source, cfg.src)
+                }
             }
             onGroup(group, translated)
             context = (context + group.mapNotNull { idx -> translated[idx]?.takeIf { it.isNotBlank() }?.let { ContextPair(regions[idx].text, it) } }).takeLast(PromptParts.CONTEXT_LINES)
@@ -466,7 +480,7 @@ class TranslationPipeline @Inject constructor(
         }
 
         /** Bump whenever rendering changes so stale patches are not served from the disk cache. */
-        const val PIPELINE_VERSION = 15
+        const val PIPELINE_VERSION = 16
         const val MIN_EDGE = 96
         private const val TAG = "TranslationPipeline"
         const val STAGE_TIMEOUT_MS = 50_000L

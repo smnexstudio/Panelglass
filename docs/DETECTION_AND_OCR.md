@@ -18,6 +18,7 @@ For how detection fits into the broader rendering and scrolling session, see [FL
   - [Google ML Kit (Multilingual & Rotated Pass)](#google-ml-kit-multilingual--rotated-pass)
 - [Full-Page Recall Backstop](#full-page-recall-backstop)
 - [Unreadable Text & SFX Handling](#unreadable-text--sfx-handling)
+- [Text Outside Speech Bubbles](#text-outside-speech-bubbles)
 - [Gemini Direct Crop Reading Mode](#gemini-direct-crop-reading-mode)
 - [Region Assembly & Clustering](#region-assembly--clustering)
 - [Region Classification & Inpainting Strategy](#region-classification--inpainting-strategy)
@@ -171,6 +172,23 @@ When detectors identify a high-confidence `text_free` box (`score ≥ 0.5`), but
 - The region is tagged as `ReadState.UNREADABLE` of type `SFX`.
 - If the sound effect mode is set to **Replace**, the region is routed to `RegionRenderer.eraseOnly`.
 - If the background art is too complex to inpaint cleanly, the eraser rejects the operation and leaves the original sound effect untouched.
+
+---
+
+## Text Outside Speech Bubbles
+
+`TextRegion.inBubble` records that the detector saw the text in a balloon. The pixel classifier's `ENCLOSED` is not
+used for this, since any plain background gives it. The reader's setting (`NonBubbleText`) then applies
+`NonBubbleFilter` to everything else:
+
+| Setting | Skipped outside bubbles |
+|---|---|
+| Translate everything (default) | Nothing |
+| Skip effects | Listed English effect words; one or two words of up to 8 letters with no sentence punctuation; CJK text of up to 4 characters |
+| Bubbles and narration only | Listed effect words; under 3 words; CJK text under 6 characters |
+
+Skipped text is not sent, erased or lettered, and widened translations keep out of its box. With Gemini the text is
+judged after it has been read, so it is still sent. The Studio translates everything.
 
 ---
 

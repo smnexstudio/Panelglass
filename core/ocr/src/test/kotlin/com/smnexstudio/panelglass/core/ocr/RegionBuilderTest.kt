@@ -55,6 +55,17 @@ class RegionBuilderTest {
     }
 
     @Test
+    fun onlyTextTheDetectorSawInABalloonIsMarkedInBubble() {
+        val spoken = TextLine(IntRect(120, 120, 180, 140), "Hi")
+        val effect = TextLine(IntRect(500, 500, 560, 530), "BOOM")
+        val balloon = TextBox(IntRect(100, 100, 300, 300), BoxKind.BUBBLE, 0.8f)
+        val free = TextBox(IntRect(490, 490, 570, 540), BoxKind.TEXT_FREE, 0.8f)
+        val out = builder.build(PageDetection(listOf(spoken, effect), listOf(balloon, free)), Lang.EN)
+        assertEquals(true, out.single { it.region.text == "Hi" }.region.inBubble)
+        assertEquals(false, out.single { it.region.text == "BOOM" }.region.inBubble)
+    }
+
+    @Test
     fun freeTextIsGroupedButLeftForThePixelClassifier() {
         val lines = listOf(TextLine(IntRect(10, 10, 60, 30), "ドド"), TextLine(IntRect(10, 34, 60, 54), "ン"))
         val box = TextBox(IntRect(0, 0, 70, 60), BoxKind.TEXT_FREE, 0.7f)

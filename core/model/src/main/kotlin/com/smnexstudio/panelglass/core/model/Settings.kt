@@ -34,6 +34,8 @@ data class Settings(
      */
     val readerFontId: String? = null,
     val sfxMode: SfxMode = SfxMode.REPLACE,
+    /** What the reader translates outside speech bubbles. */
+    val nonBubbleText: NonBubbleText = NonBubbleText.ALL,
     val freeTextMode: FreeTextMode = FreeTextMode.ERASE,
     val patchQuality: Int = 100,
     val translateOnOpen: Boolean = false,
@@ -104,6 +106,7 @@ data class Settings(
         tgt = site?.targetLang ?: defaultTargetLang,
         engineId = site?.engineId ?: engineId,
         sfxMode = sfxMode,
+        nonBubbleText = nonBubbleText,
         freeTextMode = freeTextMode,
         fontId = readerFontId,
         patchQuality = patchQuality,

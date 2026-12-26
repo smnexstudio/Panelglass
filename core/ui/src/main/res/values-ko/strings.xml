@@ -854,4 +854,10 @@
     <string name="key_wait_minutes">%1$d분</string>
     <string name="studio_rotation_note">말풍선 안의 글자를 회전합니다.</string>
     <string name="studio_rotation_reset">회전 초기화</string>
+    <string name="set_outside_title">Text outside speech bubbles</string>
+    <string name="set_outside_row">Translate</string>
+    <string name="set_outside_all">Everything</string>
+    <string name="set_outside_effects">Skip effects</string>
+    <string name="set_outside_narration">Bubbles and narration only</string>
+    <string name="set_outside_note">Text in speech bubbles is always translated. Skipped text stays as drawn. Use Retranslate on pages already translated.</string>
 </resources>
