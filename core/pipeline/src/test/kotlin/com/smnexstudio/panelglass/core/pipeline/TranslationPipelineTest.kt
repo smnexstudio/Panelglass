@@ -185,7 +185,7 @@ class TranslationPipelineTest {
      * sleep, with room for a machine busy running every module's tests.
      */
     private suspend fun awaitCached(bmp: Bitmap) = withTimeout(30_000) {
-        val key = cache.key(TranslationPipeline.nativeHash(bmp), cfg.src, cfg.tgt, cfg.engineId, TranslationPipeline.PIPELINE_VERSION, cfg.fontId, "")
+        val key = cache.key(TranslationPipeline.nativeHash(bmp) + "-" + cfg.outputTag(), cfg.src, cfg.tgt, cfg.engineId, TranslationPipeline.PIPELINE_VERSION, cfg.fontId, "")
         while (cache.get(key) == null) delay(20)
     }
 
