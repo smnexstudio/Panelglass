@@ -29,6 +29,17 @@ class PatchCache(
     private val mutex = Mutex()
     private var totalBytes: Long = -1
 
+    /** Clearing moves these on, so a page that was still being translated cannot put the old result back. */
+    private val cleared = java.util.concurrent.atomic.AtomicLong()
+    private val clearedGroups = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** How many times the whole cache was cleared: a reader compares it to drop what it still shows. */
+    val wipes: Long get() = wipeCount.get()
+    private val wipeCount = java.util.concurrent.atomic.AtomicLong()
+    @Volatile private var wipedAt = 0L
+
+    /** Taken when a translation starts, and given to [put]. */
+    fun stamp(): Long = cleared.get()
+
     /**
      * [font]: the lettering font id (null is Auto), so a page is drawn again after the font changes. [series]: a
      * digest of the glossary and notes the engine was given ("" when there were none, which keeps older keys), so
@@ -37,8 +48,8 @@ class PatchCache(
     fun key(imageHash: String, src: Lang, tgt: Lang, engine: EngineId, pipelineVersion: Int, font: String? = null, series: String = ""): String =
         "$imageHash|${src.code}|${tgt.code}|${engine.name}|v$pipelineVersion|${font ?: "auto"}" + (if (series.isEmpty()) "" else "|$series")
 
-    suspend fun get(key: String): CachedPage? = withContext(Dispatchers.IO) {
-        val f = fileFor(key)
+    suspend fun get(key: String, group: String = ""): CachedPage? = withContext(Dispatchers.IO) {
+        val f = fileFor(key, group)
         if (!f.isFile) return@withContext null
         runCatching {
             DataInputStream(f.inputStream().buffered()).use { input ->
@@ -67,10 +78,12 @@ class PatchCache(
         }
     }
 
-    suspend fun put(key: String, page: CachedPage) = withContext(Dispatchers.IO) {
+    /** [group]: the chapter page it belongs to ([clearGroup]). [stamp]: see [stamp]; a clear since then wins. */
+    suspend fun put(key: String, page: CachedPage, group: String = "", stamp: Long = Long.MAX_VALUE) = withContext(Dispatchers.IO) {
         mutex.withLock {
+            if (stamp < wipedAt || stamp < (clearedGroups[group] ?: 0L)) return@withLock
             ensureScanned()
-            val f = fileFor(key)
+            val f = fileFor(key, group)
             val tmp = File(f.path + ".tmp")
             val previous = if (f.isFile) f.length() else 0L
             DataOutputStream(tmp.outputStream().buffered()).use { out ->
@@ -92,10 +105,30 @@ class PatchCache(
         }
     }
 
-    suspend fun clear() = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            dir.listFiles()?.forEach { it.delete() }
-            totalBytes = 0
+    suspend fun clear() {
+        // Marked before anything suspends: a put that follows is judged against this clear.
+        wipedAt = cleared.incrementAndGet()
+        wipeCount.incrementAndGet()
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                dir.listFiles()?.forEach { it.delete() }
+                totalBytes = 0
+            }
+        }
+    }
+
+    /** Forgets what one chapter page saved. */
+    suspend fun clearGroup(group: String) {
+        if (group.isEmpty()) return
+        clearedGroups[group] = cleared.incrementAndGet()
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                ensureScanned()
+                dir.listFiles { f -> f.name.startsWith(group + "_") }?.forEach { f ->
+                    val len = f.length()
+                    if (f.delete()) totalBytes -= len
+                }
+            }
         }
     }
 
@@ -117,9 +150,9 @@ class PatchCache(
         }
     }
 
-    private fun fileFor(key: String): File {
+    private fun fileFor(key: String, group: String): File {
         dir.mkdirs()
-        return File(dir, sha256Hex(key.toByteArray()) + ".pg")
+        return File(dir, (if (group.isEmpty()) "" else group + "_") + sha256Hex(key.toByteArray()) + ".pg")
     }
 
     companion object {

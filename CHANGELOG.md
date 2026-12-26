@@ -7,6 +7,14 @@ workflow publishes the version's section as the GitHub Release notes.
 
 ## [Unreleased]
 
+### Added
+
+- Settings › Storage has a button that clears the saved translations.
+
+### Fixed
+
+- Saved translations are no longer reused after the model, the Custom AI address, or a setting that changes the result was changed. Retranslate forgets everything the chapter page had saved, not only what is on screen.
+
 ## [0.8.0] - 2026-12-19
 
 ### Added

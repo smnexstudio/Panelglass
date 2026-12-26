@@ -934,4 +934,6 @@
     <string name="key_wait_minutes">%1$d د</string>
     <string name="studio_rotation_note">يدير النص داخل الفقاعة.</string>
     <string name="studio_rotation_reset">إعادة ضبط الدوران</string>
+    <string name="set_storage_clear_title">Clear saved translations</string>
+    <string name="set_storage_clear_note">Every chapter is translated again when you next read it</string>
 </resources>
