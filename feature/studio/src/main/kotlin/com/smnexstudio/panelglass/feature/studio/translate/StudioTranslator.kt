@@ -17,6 +17,7 @@ import com.smnexstudio.panelglass.core.model.IntRect
 import com.smnexstudio.panelglass.core.model.Pt
 import com.smnexstudio.panelglass.core.model.RegionKind
 import com.smnexstudio.panelglass.core.model.SfxEditMode
+import com.smnexstudio.panelglass.core.render.PolygonFit
 import com.smnexstudio.panelglass.core.render.SfxRenderer
 import com.smnexstudio.panelglass.core.model.StudioPage
 import com.smnexstudio.panelglass.core.model.StudioStage
@@ -387,6 +388,10 @@ class StudioTranslator @Inject constructor(
             bitmap.getPixels(px, 0, w, l, t, w, h)
             val outline = BalloonFit.outline(px, w, h) ?: continue
             val traced = outline.map { (x, y) -> Pt((x + l) / scale, (y + t) / scale) }
+            // Cleaning only touches pixels inside the shape. Lettering on plain paper traces as a narrow lens that
+            // leaves the ends of the line outside, so those source letters survived under the translation: when the
+            // outline does not hold the whole detected text, the rectangle stays.
+            if (!coversText(traced, b.region?.bbox)) continue
             // Only the shape, onto the row as it is now: the editor may have saved a style or text during the trace.
             repo.editBubble(b.id) { now -> if (now.polygon == b.polygon) now.copy(polygon = traced) else now }
         }
@@ -501,6 +506,18 @@ class StudioTranslator @Inject constructor(
             .map { ContextPair(it.sourceText, it.translatedText) }
             .takeLast(2)
     }
+}
+
+/**
+ * Whether [poly] holds the whole of [text] (the detected text box, page pixels): its corners and edge midpoints, taken
+ * one pixel inside the box, all lie inside. A null box (a bubble the user drew) has nothing to check.
+ */
+internal fun coversText(poly: List<Pt>, text: IntRect?): Boolean {
+    if (text == null || text.isEmpty) return true
+    val l = text.left + 1f; val r = text.right - 1f; val t = text.top + 1f; val b = text.bottom - 1f
+    val cx = (l + r) / 2f; val cy = (t + b) / 2f
+    val probes = listOf(l to t, cx to t, r to t, l to cy, r to cy, l to b, cx to b, r to b)
+    return probes.all { (x, y) -> PolygonFit.contains(poly, x, y) }
 }
 
 /** An axis-aligned rectangle: the detected box, not a shape someone drew or traced. */

@@ -44,6 +44,8 @@ class SettingsRepository @Inject constructor(
         val font = stringPreferencesKey("bubbleFont")
         /** A Studio font id; "" is Auto. */
         val readerFont = stringPreferencesKey("readerFont")
+        /** Studio-wide default lettering font; "" is Auto. */
+        val studioDefaultFont = stringPreferencesKey("studioDefaultFont")
         val sfx = stringPreferencesKey("sfxMode")
         val free = stringPreferencesKey("freeTextMode")
         val quality = intPreferencesKey("patchQuality")
@@ -93,6 +95,7 @@ class SettingsRepository @Inject constructor(
             contextMode = p[K.contextMode]?.let { enumOrNull<ContextMode>(it) } ?: d.contextMode,
             adBlockDefault = p[K.adBlock] ?: d.adBlockDefault,
             // "" is Auto, a choice like any other: only a phone that never chose (no key) reads the font saved before.
+            studioDefaultFontId = p[K.studioDefaultFont]?.ifEmpty { null },
             readerFontId = when (val id = p[K.readerFont]) {
                 null -> p[K.font]?.let { BubbleFont.fromName(it)?.fontId } ?: d.readerFontId
                 else -> id.ifEmpty { null }
@@ -180,6 +183,8 @@ class SettingsRepository @Inject constructor(
     suspend fun setAdBlockDefault(v: Boolean) { dataStore.edit { it[K.adBlock] = v } }
     /** The reader's font, a Studio font id; null for Auto. */
     suspend fun setReaderFont(id: String?) { dataStore.edit { it[K.readerFont] = id.orEmpty() } }
+    /** Studio-wide default font, independent from the reader preference. */
+    suspend fun setStudioDefaultFont(id: String?) { dataStore.edit { it[K.studioDefaultFont] = id.orEmpty() } }
     suspend fun setBlockListUpdatedAt(v: Long) { dataStore.edit { it[K.blockListUpdatedAt] = v } }
     suspend fun setAppTheme(v: AppTheme) { dataStore.edit { it[K.theme] = v.id } }
     suspend fun setQwenBackend(v: QwenBackend) { dataStore.edit { it[K.qwenBackend] = v.name } }

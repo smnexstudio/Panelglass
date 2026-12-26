@@ -21,7 +21,7 @@ import com.smnexstudio.panelglass.core.model.UserFont
         Site::class, SfxCacheEntry::class, GlossaryEntry::class, HistoryEntry::class,
         Manga::class, Chapter::class, StudioPage::class, Bubble::class, UserFont::class, SeriesNotes::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 @TypeConverters(StudioConverters::class)
@@ -36,7 +36,7 @@ abstract class PanelglassDb : RoomDatabase() {
 
     companion object {
         /** Every migration, in order. A version without a path here is rebuilt empty (`fallbackToDestructiveMigration`). */
-        val MIGRATIONS: Array<Migration> get() = arrayOf(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+        val MIGRATIONS: Array<Migration> get() = arrayOf(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
     }
 }
 
@@ -76,5 +76,12 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE `studio_manga` ADD COLUMN `fontId` TEXT")
         db.execSQL("ALTER TABLE `studio_page` ADD COLUMN `fontId` TEXT")
+    }
+}
+
+/** 6 → 7: a chapter may override its manga's inherited lettering font. */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `studio_chapter` ADD COLUMN `fontId` TEXT")
     }
 }

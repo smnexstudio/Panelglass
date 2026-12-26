@@ -149,7 +149,8 @@ class StudioRenderer @Inject constructor() {
         val h = fitH.toInt().coerceAtLeast(4)
         val text = b.translatedText.trim().let { if (style.uppercase) it.uppercase(Locale.forLanguageTag(tgt.code)) else it }
         val tp = p.text
-        tp.typeface = StudioFonts.typeface(style.fontId, tgt, style.bold, style.italic)
+        // No font set at any level (bubble, page, manga) is Auto: the stock font that best fits the source lettering.
+        tp.typeface = StudioFonts.typeface(style.fontId ?: AutoFont.pick(b, tgt), tgt, style.bold, style.italic)
         // The target language picks the glyph shapes of characters several scripts share (直 in Japanese vs Chinese).
         tp.textLocales = LocaleList(Locale.forLanguageTag(tgt.code))
         tp.letterSpacing = style.letterSpacing

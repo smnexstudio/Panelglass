@@ -126,6 +126,7 @@ internal class SettingsSheets {
     var appLang by mutableStateOf(false)
     var packs by mutableStateOf(false)
     var font by mutableStateOf(false)
+    var studioFont by mutableStateOf(false)
     var pageTarget by mutableStateOf(false)
     var deleting by mutableStateOf<MangaStorage?>(null)
 }
@@ -188,6 +189,11 @@ private fun SettingsSheetsHost(vm: SettingsViewModel, sheets: SettingsSheets) {
     val context = LocalContext.current
     val appLang = remember { AppLocale.current(context) }
 
+    if (sheets.studioFont) FontBrowserSheet(
+        s.studioDefaultFontId, s.defaultTargetLang, FontRole.DIALOGUE,
+        FontChoices(favourites = favourites, userFontsKey = null, onFavourite = vm::toggleFontFavourite, onAdd = vm::importFonts),
+        onFont = vm::setStudioDefaultFont, onDismiss = { sheets.studioFont = false },
+    )
     if (sheets.font) FontBrowserSheet(
         s.readerFontId, s.defaultTargetLang, FontRole.DIALOGUE,
         FontChoices(favourites = favourites, userFontsKey = null, onFavourite = vm::toggleFontFavourite, onAdd = vm::importFonts),

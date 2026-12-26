@@ -408,7 +408,8 @@ private fun ToolOptions(
     val style = selected?.let { draftStyle[it.id] ?: it.style }
     val pageBubbles by vm.bubbles.collectAsStateWithLifecycle()
     val levelFonts by vm.inheritedFonts.collectAsStateWithLifecycle()
-    val inherited = InheritedFonts(levelFonts.first, levelFonts.second, onPage = { vm.setPageFont(it) }, onManga = { vm.setMangaFont(it) })
+    val studioDefault by vm.studioDefaultFontId.collectAsStateWithLifecycle()
+    val inherited = InheritedFonts(levelFonts[0], levelFonts[1], levelFonts[2], studioDefault, onPage = { vm.setPageFont(it) }, onChapter = { vm.setChapterFont(it) }, onManga = { vm.setMangaFont(it) })
     val strokes by vm.strokes.collectAsStateWithLifecycle()
     // The colours already on the page, offered first in the colour picker.
     val pageColours = remember(pageBubbles) {

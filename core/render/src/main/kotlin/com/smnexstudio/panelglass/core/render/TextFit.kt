@@ -21,7 +21,7 @@ internal object TextFit {
     ): StaticLayout {
         var lo = minSize; var hi = maxSize
         var best: StaticLayout? = null
-        repeat(8) {
+        repeat(14) {
             val mid = (lo + hi) / 2f
             tp.textSize = mid
             val l = layout(text, w, tp, alignment, rtl)
