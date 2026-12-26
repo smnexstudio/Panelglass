@@ -16,7 +16,6 @@ import com.smnexstudio.panelglass.core.ocr.raster.Raster
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.math.max
 import kotlin.math.min
 
 /**
@@ -150,23 +149,20 @@ class StudioRenderer @Inject constructor() {
         val h = fitH.toInt().coerceAtLeast(4)
         val text = b.translatedText.trim().let { if (style.uppercase) it.uppercase(Locale.forLanguageTag(tgt.code)) else it }
         val tp = p.text
-        tp.typeface = StudioFonts.typeface(style.fontId, tgt, style.bold, style.italic)
+        // No font set at any level (bubble, page, manga) is Auto: the stock font that best fits the source lettering.
+        tp.typeface = StudioFonts.typeface(style.fontId ?: AutoFont.pick(b, tgt), tgt, style.bold, style.italic)
         // The target language picks the glyph shapes of characters several scripts share (直 in Japanese vs Chinese).
         tp.textLocales = LocaleList(Locale.forLanguageTag(tgt.code))
         tp.letterSpacing = style.letterSpacing
         tp.color = style.textColor ?: inkFor(b)
         val rtl = tgt == Lang.AR
-        // A saved size is a preferred size, not permission to draw outside the balloon. Fit it down when needed.
-        // Automatic sizing may grow beyond the source OCR glyph size when the balloon has room; the box itself remains
-        // the hard limit, so short translations no longer look needlessly tiny and long ones cannot spill out.
         val layout = if (style.sizePx != null) {
-            val preferred = (style.sizePx!! * scale).coerceAtLeast(2f * scale)
-            TextFit.fit(text, w, h, tp, preferred, min(2f * scale, preferred), rtl = rtl)
+            tp.textSize = (style.sizePx!! * scale).coerceAtLeast(1f)
+            TextFit.layout(text, w, tp, rtl = rtl)
         } else {
             val glyph = b.region?.fontSizePx ?: (min(box.width, box.height) / 4f)
-            val available = min(box.width, box.height) * 0.82f
-            val maxSize = min(MAX_PX, max(glyph * MAX_OF_SOURCE, available)).coerceAtLeast(MIN_MAX_PX) * scale
-            TextFit.fit(text, w, h, tp, maxSize, min(2f * scale, maxSize), rtl = rtl)
+            val maxSize = (glyph * MAX_OF_SOURCE).coerceIn(MIN_MAX_PX, MAX_PX) * scale
+            TextFit.fit(text, w, h, tp, maxSize, min(MIN_PX * scale, maxSize), rtl = rtl)
         }
         // Centred on the text box, turned about that centre.
         val cx = (box.left + box.width / 2f) * scale
