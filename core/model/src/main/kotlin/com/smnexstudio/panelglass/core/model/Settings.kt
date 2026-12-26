@@ -123,6 +123,8 @@ data class Settings(
         contextMode = contextMode,
         notes = translationNotes,
         customTimeoutMs = customTimeoutMs,
+        models = EngineId.entries.associateWith { modelFor(it) },
+        customBaseUrl = customBaseUrl,
     )
 }
 

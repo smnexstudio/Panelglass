@@ -53,7 +53,7 @@ private fun place(run: PageRun, scroll: Pair<Int, Int>, zoom: Float, width: Int,
 /** The translations of a whole-page run over the page, and its status disc. Takes no touches. */
 @Composable
 fun PageOverlayLayer(run: PageRun, scroll: Pair<Int, Int>, zoom: Float, bitmaps: PatchBitmaps, modifier: Modifier = Modifier) {
-    if (!run.active) return
+    if (!run.active || run.message == RunMessage.CHANGED) return
     var size by remember { androidx.compose.runtime.mutableStateOf(IntSize.Zero) }
     var decoded by remember { mutableIntStateOf(0) }
     val placed = place(run, scroll, zoom, size.width, size.height)
@@ -72,7 +72,7 @@ fun PageOverlayLayer(run: PageRun, scroll: Pair<Int, Int>, zoom: Float, bitmaps:
             }
         }
         // The same disc as the screen translation: spinner, check or warning. The numbers are in the bottom bar.
-        val trouble = !run.running && (run.failed > 0 || run.failure != null || run.message != null)
+        val trouble = !run.running && (run.failed > 0 || run.failure != null || (run.message != null && run.message != RunMessage.CHANGED))
         StatusDiscContent(
             ScreenSession(active = true, working = run.running, error = if (trouble) stringResource(UiR.string.error_translation_failed) else null),
             Modifier.align(Alignment.TopEnd).padding(top = StatusDiscSpec.PAD_DP.dp, end = StatusDiscSpec.PAD_DP.dp),

@@ -13,6 +13,7 @@ import com.smnexstudio.panelglass.core.model.PageResult
 import com.smnexstudio.panelglass.core.model.Patch
 import com.smnexstudio.panelglass.core.model.Settings
 import com.smnexstudio.panelglass.core.pipeline.Stage
+import com.smnexstudio.panelglass.core.pipeline.TranslationPipeline
 import com.smnexstudio.panelglass.core.model.TranslateConfig
 import com.smnexstudio.panelglass.core.pipeline.RegionOfInterest
 import kotlinx.coroutines.CancellationException
@@ -62,11 +63,13 @@ data class PageRun(
     val running: Boolean get() = phase != RunPhase.FINISHED
 }
 
-enum class RunMessage { WIFI_ONLY, NO_PAGES, PAUSED, STOPPED }
+enum class RunMessage { WIFI_ONLY, NO_PAGES, PAUSED, STOPPED, CHANGED }
 
 /** What the run needs from the reader; the view model provides it. */
 interface PageHost {
     fun config(): TranslateConfig?
+    /** What a translation made now would depend on; a run made with another one is out of date. */
+    fun signature(): String
     fun settings(): Settings
     fun pageUrl(): String
     fun metered(): Boolean
@@ -75,7 +78,7 @@ interface PageHost {
     suspend fun download(url: String, pageUrl: String, userAgent: String): ByteArray
     suspend fun translate(
         bitmap: Bitmap, cfg: TranslateConfig, imageId: String, roi: RegionOfInterest?, wholePage: Boolean,
-        bypassCache: Boolean, onStage: (Stage) -> Unit, onPatch: (Patch) -> Unit,
+        group: String, onStage: (Stage) -> Unit, onPatch: (Patch) -> Unit,
     ): Result<PageResult>
     suspend fun capture(): ViewportCapture?
     suspend fun scrollTo(y: Int)
@@ -118,11 +121,26 @@ class WholePageTranslator(private val scope: CoroutineScope, private val host: P
     val active: Boolean get() = _run.value.active
     val running: Boolean get() = job?.let { it.isActive && !it.isCancelled } == true
 
-    fun start(bypassCache: Boolean = false) {
+    /** [PageHost.signature] when the shown translations were started. */
+    private var madeWith = ""
+
+    /**
+     * The settings behind the shown translations changed: stop, take them off the page and say so. Nothing is sent to
+     * an engine until the user asks.
+     */
+    fun dropIfChanged() {
+        if (!active || madeWith == host.signature()) return
+        clear()
+        madeWith = host.signature()
+        _run.value = PageRun(active = true, message = RunMessage.CHANGED)
+    }
+
+    fun start() {
         val cfg = host.config() ?: return
         if (running) return
         val gen = generation
         restoreScroll = true
+        madeWith = host.signature()
         _run.update { it.copy(active = true, phase = RunPhase.OFFSCREEN, percent = 0, done = 0, total = 0, failed = 0, remaining = 0, message = null, failure = null, waiting = null) }
         follow()
         val previous = job
@@ -131,7 +149,7 @@ class WholePageTranslator(private val scope: CoroutineScope, private val host: P
             previous?.join()
             host.keepScreenOn(true)
             try {
-                execute(cfg, gen, bypassCache)
+                Run(cfg, gen).execute()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -190,41 +208,87 @@ class WholePageTranslator(private val scope: CoroutineScope, private val host: P
         write(gen) { if (it.boxes == boxes) it else it.copy(boxes = boxes) }
     }
 
-    private suspend fun execute(cfg: TranslateConfig, gen: Int, bypassCache: Boolean) {
-        val settings = host.settings()
-        if (settings.scanWifiOnly && host.metered()) {
-            write(gen) { it.copy(message = RunMessage.WIFI_ONLY) }
-            return
-        }
-        val pageUrl = host.pageUrl()
-        val agent = host.userAgent()
-        val progress = RunProgress()
-        val done = AtomicInteger()
+    /** One run: its pages and what became of them. Download rounds first, then retries, then the scroll fallback. */
+    private inner class Run(private val cfg: TranslateConfig, private val gen: Int) {
+        private val settings = host.settings()
+        private val pageUrl = host.pageUrl()
+        private val group = TranslationPipeline.cacheGroup(pageUrl)
+        private val agent = host.userAgent()
+        private val progress = RunProgress()
+        private val done = AtomicInteger()
         // Pages the engine could not translate, and pages whose picture could not be had. Only the latter are scrolled to.
-        val failed = LinkedHashMap<String, PageImage>()
-        val unreadable = LinkedHashMap<String, PageImage>()
-        var lastFailure: EngineFailure? = null
-        val why = HashMap<String, EngineFailure>()
-        val limit = settings.scanMaxPages.takeIf { it > 0 } ?: Int.MAX_VALUE
-        var workers = settings.scanPagesAtOnce
-        var taken = 0
-        var found = false
-        var stale = 0
-        coolUntil = 0L
+        private val failed = LinkedHashMap<String, PageImage>()
+        private val unreadable = LinkedHashMap<String, PageImage>()
+        private var lastFailure: EngineFailure? = null
+        private val why = HashMap<String, EngineFailure>()
+        private var workers = settings.scanPagesAtOnce
+        private var found = false
 
-        fun report() {
+        suspend fun execute() {
+            if (settings.scanWifiOnly && host.metered()) {
+                write(gen) { it.copy(message = RunMessage.WIFI_ONLY) }
+                return
+            }
+            coolUntil = 0L
+            if (rounds()) fallback()
+        }
+
+        private fun report() {
             val failures = synchronized(failed) { failed.size + unreadable.size }
             write(gen) { it.copy(percent = progress.percent(), done = done.get(), total = progress.total(), failed = failures) }
         }
 
+        /** Round after round: new pages first (a reader may add them meanwhile), then the ones the engine refused.
+         * False when a failure ended the run. */
+        private suspend fun rounds(): Boolean {
+            val limit = settings.scanMaxPages.takeIf { it > 0 } ?: Int.MAX_VALUE
+            var taken = 0
+            var stale = 0
+            while (true) {
+                val scan = host.scan() ?: break
+                place(gen, scan)
+                val pages = PagePlan.pages(scan)
+                found = found || pages.isNotEmpty()
+                val fresh = synchronized(failed) {
+                    pages.filter { p -> synchronized(finished) { p.k !in finished } && p.k !in failed && p.k !in unreadable }
+                }
+                val batch = PagePlan.order(fresh, scan.sy, scan.vh).take(limit - taken)
+                write(gen) { it.copy(remaining = fresh.size - batch.size) }
+                val again = synchronized(failed) { failed.values.filter { PagePlan.isTransient(why[it.k]) } }
+                if (batch.isEmpty() && again.isEmpty()) break
+                val before = done.get()
+                if (batch.isNotEmpty()) {
+                    taken += batch.size
+                    batch.forEach { progress.add(it.k) }
+                    report()
+                    if (!pass(batch)) return end(lastFailure, false)
+                } else {
+                    val reasons = synchronized(failed) { again.mapNotNull { why[it.k] } }
+                    val failure = reasons.firstOrNull { it is EngineFailure.RateLimited } ?: reasons.firstOrNull() ?: break
+                    val wait = PagePlan.retryDelay(failure, stale) ?: break
+                    pause(gen, failure, wait)
+                    if (!pass(again)) return end(lastFailure, false)
+                    stale = if (done.get() > before) 0 else stale + 1
+                }
+            }
+            return end(if (synchronized(failed) { failed.isEmpty() }) null else lastFailure, true)
+        }
+
+        private fun end(failure: EngineFailure?, result: Boolean): Boolean {
+            synchronized(failed) { failed.keys.toList() }.forEach { progress.set(it, 1f) }
+            report()
+            write(gen) { it.copy(failure = failure, waiting = null, waitSeconds = 0) }
+            return result
+        }
+
         /** Translates [batch]; returns false when a failure that ends the run came up. */
-        suspend fun pass(batch: List<PageImage>): Boolean {
+        private suspend fun pass(batch: List<PageImage>): Boolean {
             var goOn = true
             runQueue(batch, settings.scanPagesAtOnce, { workers }) { page ->
                 var failure: EngineFailure? = null
                 var noPicture: PageImage? = null
                 try {
-                    translateImage(page, cfg, gen, pageUrl, agent, bypassCache, progress, ::report) { workers = 1 }
+                    translateImage(page, cfg, gen, pageUrl, agent, group, progress, ::report) { workers = 1 }
                     synchronized(finished) { finished += page.k }
                     done.incrementAndGet()
                 } catch (e: CancellationException) {
@@ -258,57 +322,22 @@ class WholePageTranslator(private val scope: CoroutineScope, private val host: P
             return goOn
         }
 
-        fun end(failure: EngineFailure?) {
-            synchronized(failed) { failed.keys.toList() }.forEach { progress.set(it, 1f) }
-            report()
-            write(gen) { it.copy(failure = failure, waiting = null, waitSeconds = 0) }
-        }
-
-        // Round after round: new pages first (a reader may add them meanwhile), then the ones the engine refused.
-        while (true) {
-            val scan = host.scan() ?: break
-            place(gen, scan)
-            val pages = PagePlan.pages(scan)
-            found = found || pages.isNotEmpty()
-            val fresh = synchronized(failed) {
-                pages.filter { p -> synchronized(finished) { p.k !in finished } && p.k !in failed && p.k !in unreadable }
+        /** Scroll for what could not be downloaded, or for a reader that has no page images at all (canvas). */
+        private suspend fun fallback() {
+            val targets: List<PageImage?> = when {
+                unreadable.isNotEmpty() -> unreadable.values.sortedBy { it.y }
+                !found && synchronized(finished) { finished.isEmpty() } -> listOf(null)
+                else -> emptyList()
             }
-            val batch = PagePlan.order(fresh, scan.sy, scan.vh).take(limit - taken)
-            write(gen) { it.copy(remaining = fresh.size - batch.size) }
-            val again = synchronized(failed) { failed.values.filter { PagePlan.isTransient(why[it.k]) } }
-            if (batch.isEmpty() && again.isEmpty()) break
-            val before = done.get()
-            if (batch.isNotEmpty()) {
-                taken += batch.size
-                batch.forEach { progress.add(it.k) }
+            if (targets.isEmpty()) return
+            if (!settings.scanScrollFallback) {
+                unreadable.keys.forEach { progress.set(it, 1f) }
                 report()
-                if (!pass(batch)) return end(lastFailure)
-            } else {
-                val reasons = synchronized(failed) { again.mapNotNull { why[it.k] } }
-                val failure = reasons.firstOrNull { it is EngineFailure.RateLimited } ?: reasons.firstOrNull() ?: break
-                val wait = PagePlan.retryDelay(failure, stale) ?: break
-                pause(gen, failure, wait)
-                if (!pass(again)) return end(lastFailure)
-                stale = if (done.get() > before) 0 else stale + 1
+                if (!found) write(gen) { it.copy(message = RunMessage.NO_PAGES) }
+                return
             }
+            scrollScan(targets, cfg, gen, settings, group, progress, done, unreadable, failed, ::report)
         }
-        val engineFailure = if (synchronized(failed) { failed.isEmpty() }) null else lastFailure
-        end(engineFailure)
-
-        // Scroll for what could not be downloaded, or for a reader that has no page images at all (canvas).
-        val targets: List<PageImage?> = when {
-            unreadable.isNotEmpty() -> unreadable.values.sortedBy { it.y }
-            !found && synchronized(finished) { finished.isEmpty() } -> listOf(null)
-            else -> emptyList()
-        }
-        if (targets.isEmpty()) return
-        if (!settings.scanScrollFallback) {
-            unreadable.keys.forEach { progress.set(it, 1f) }
-            report()
-            if (!found) write(gen) { it.copy(message = RunMessage.NO_PAGES) }
-            return
-        }
-        scrollScan(targets, cfg, gen, settings, progress, done, unreadable, failed, ::report)
     }
 
     /** Waits out a refusal, counting down in the bar. */
@@ -347,7 +376,7 @@ class WholePageTranslator(private val scope: CoroutineScope, private val host: P
 
     /** One image: download, decode (in slices when tall), translate. */
     private suspend fun translateImage(
-        page: PageImage, cfg: TranslateConfig, gen: Int, pageUrl: String, agent: String, bypassCache: Boolean,
+        page: PageImage, cfg: TranslateConfig, gen: Int, pageUrl: String, agent: String, group: String,
         progress: RunProgress, report: () -> Unit, slowDown: () -> Unit,
     ) {
         val bytes = picture(page, pageUrl, agent)
@@ -392,7 +421,7 @@ class WholePageTranslator(private val scope: CoroutineScope, private val host: P
                         cool()
                         val patches = ArrayList<StoredPatch>()
                         val result = host.translate(
-                            bitmap, cfg, "page", roi, true, bypassCache,
+                            bitmap, cfg, "page", roi, true, group,
                             { stage ->
                                 val part = when (stage) { Stage.DETECT -> 0.1f; Stage.TRANSLATE -> 0.4f; Stage.RENDER -> 0.8f; else -> 0f }
                                 progress.set(page.k, 0.1f + 0.9f * (index + part) / segments.size); report()
@@ -443,7 +472,7 @@ class WholePageTranslator(private val scope: CoroutineScope, private val host: P
 
     /** The fallback: scroll to each target (null: the whole document) and translate what is on screen. */
     private suspend fun scrollScan(
-        targets: List<PageImage?>, cfg: TranslateConfig, gen: Int, settings: Settings,
+        targets: List<PageImage?>, cfg: TranslateConfig, gen: Int, settings: Settings, group: String,
         progress: RunProgress, done: AtomicInteger, unreadable: MutableMap<String, PageImage>,
         failed: Map<String, PageImage>, report: () -> Unit,
     ) {
@@ -495,7 +524,7 @@ class WholePageTranslator(private val scope: CoroutineScope, private val host: P
                     }
                     stops++
                     cool()
-                    val failure = translateCapture(capture, key, box, target == null, cfg, gen)
+                    val failure = translateCapture(capture, key, box, target == null, cfg, gen, group)
                     if (failure != null) {
                         if (PagePlan.endsRun(failure)) { write(gen) { it.copy(failure = failure) }; return }
                         // The same stop again after a wait; what it already translated is left out of the next capture.
@@ -537,7 +566,7 @@ class WholePageTranslator(private val scope: CoroutineScope, private val host: P
     }
 
     private suspend fun translateCapture(
-        c: ViewportCapture, key: String, box: DocBox, wholeDocument: Boolean, cfg: TranslateConfig, gen: Int,
+        c: ViewportCapture, key: String, box: DocBox, wholeDocument: Boolean, cfg: TranslateConfig, gen: Int, group: String,
     ): EngineFailure? {
         try {
             val w = c.bitmap.width
@@ -554,7 +583,7 @@ class WholePageTranslator(private val scope: CoroutineScope, private val host: P
             val include = if (wholeDocument) c.images else listOf(view(box.x, box.y, box.w, box.h))
             val aspect = if (wholeDocument) 0f else box.h / maxOf(1f, box.w)
             write(gen) { if (key in it.images) it else it.copy(images = it.images + (key to TranslatedImage(aspect, emptyList()))) }
-            val result = host.translate(c.bitmap, cfg, "screen", RegionOfInterest(include = include, exclude = c.overlays + host.ownControls(w), done = done), false, false, {}) { patch ->
+            val result = host.translate(c.bitmap, cfg, "screen", RegionOfInterest(include = include, exclude = c.overlays + host.ownControls(w), done = done), false, group, {}) { patch ->
                 val x = (c.scrollX + patch.xPct / 100f * w) / c.scale
                 val y = (c.scrollY + patch.yPct / 100f * h) / c.scale
                 val pw = patch.wPct / 100f * w / c.scale

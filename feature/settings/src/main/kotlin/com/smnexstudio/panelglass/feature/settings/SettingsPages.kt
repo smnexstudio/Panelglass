@@ -832,6 +832,11 @@ private fun StoragePage(vm: SettingsViewModel, sheets: SettingsSheets, onBack: (
                 studioList?.let { stringResource(UiR.string.set_storage_manga, it.size) } ?: "…", st?.let { size(it.studio) })
             CardDivider()
             StorageLine(Tokens.InkSoft, stringResource(UiR.string.set_cache_title), stringResource(UiR.string.set_storage_cache_note), st?.let { size(it.cache) })
+            CardDivider()
+            ActionRow(
+                stringResource(UiR.string.set_storage_clear_title), stringResource(UiR.string.set_storage_clear_note),
+                stringResource(UiR.string.action_clear), Tokens.Error, onAction = { vm.clearPageCache() },
+            )
         }
 
         StudioStorage(studioList, onDelete = { sheets.deleting = it })

@@ -7,13 +7,18 @@ workflow publishes the version's section as the GitHub Release notes.
 
 ## [Unreleased]
 
+### Added
+
+- Settings › Storage has a button that clears the saved translations.
+
 ### Changed
 
-- **Translate whole page** no longer scrolls through the chapter: it downloads the page images and translates several at once, with the percentage and page count in the bar. Settings › Sites › Translate whole page sets pages at once, the most pages per run (unlimited by default), when to ask, Wi-Fi only, and a scroll fallback for images that cannot be downloaded. Temporary engine failures are retried by themselves.
+- **Translate whole page** no longer scrolls through the chapter: it downloads the page images and translates several at once, with the percentage and page count in the bar. Settings › Sites › Translate whole page sets pages at once, the most pages per run (unlimited by default), when to ask, Wi-Fi only, and a scroll fallback for images that cannot be downloaded. Temporary engine failures are retried by themselves. **Stop** keeps what is translated and **Clear** removes it; after a settings change the translations are removed and **Translate again** is offered.
 
 ### Fixed
 
 - The whole-page counter could pass its own total, and translations at the top of a long chapter disappeared while the rest was translated.
+- Saved translations are no longer reused after the model, the Custom AI address, or a setting that changes the result was changed. Retranslate forgets everything the chapter page had saved, not only what is on screen.
 
 ## [0.8.0] - 2026-12-19
 

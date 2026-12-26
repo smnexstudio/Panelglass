@@ -23,7 +23,20 @@ data class TranslateConfig(
     val notes: String = "",
     /** How long one Custom AI call may run ([Settings.customTimeoutSec]); other engines keep the pipeline's own cap. */
     val customTimeoutMs: Long = Settings.DEFAULT_CUSTOM_TIMEOUT_SEC * 1000L,
-)
+    /** Each engine's model ([Settings.modelFor]) and the Custom AI address: the same page reads differently with them. */
+    val models: Map<EngineId, String> = emptyMap(),
+    val customBaseUrl: String = "",
+) {
+    /**
+     * Everything here that changes what a translated page looks like and is not already part of the patch-cache key.
+     * Follows [engineId], so a `copy(engineId = …)` stays right.
+     */
+    fun outputTag(): String = listOf(
+        models[engineId].orEmpty(),
+        if (engineId == EngineId.CUSTOM) customBaseUrl.trim() else "",
+        sfxMode.name, freeTextMode.name, contextMode.name, patchQuality.toString(),
+    ).joinToString("\u0000")
+}
 
 /** Where the pipeline gets its pixels: a platform bitmap (the reader's viewport snapshot) the pipeline module unwraps. */
 sealed class ImageSource {

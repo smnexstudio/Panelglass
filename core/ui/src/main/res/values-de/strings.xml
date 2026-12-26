@@ -899,4 +899,8 @@
         <item quantity="one">About %1$d page will be translated with %2$s. This can use a lot of your provider\'s quota, or take a while on the device.</item>
         <item quantity="other">About %1$d pages will be translated with %2$s. This can use a lot of your provider\'s quota, or take a while on the device.</item>
     </plurals>
+    <string name="set_storage_clear_title">Clear saved translations</string>
+    <string name="set_storage_clear_note">Every chapter is translated again when you next read it</string>
+    <string name="reader_pages_changed">Settings changed · translations removed</string>
+    <string name="reader_pages_again">Translate again</string>
 </resources>

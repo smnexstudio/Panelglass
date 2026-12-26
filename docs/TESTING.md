@@ -37,7 +37,7 @@ For architectural components under test, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
-│  TOTAL JVM UNIT TESTS: 961 tests across 129 test classes (all passing) │
+│  TOTAL JVM UNIT TESTS: 966 tests across 130 test classes (all passing) │
 │  INSTRUMENTED TESTS:   2 on-device hardware tests                      │
 │  CODE COVERAGE (from the last 690-test run, not yet re-measured):      │
 │  56.9% Line / 41.7% Branch; logic 66.9%, Compose UI 41.8%              │
@@ -93,13 +93,14 @@ Panelglass adheres to strict testing constraints to keep unit tests deterministi
 
 ## Unit Test Catalog by Module
 
-### core:model (77 tests)
+### core:model (80 tests)
 | Test Class | Tests | Scope & Key Behaviors Verified |
 |---|---|---|
 | `BubbleFontTest` | 4 | Font identifier serialization; migration of legacy font names; Studio catalog ID mapping. |
 | `FontChainTest` | 4 | Studio lettering font (issue #39): bubble's own, else the page's, else the manga's, else the language default; sound effects keep their own. |
 | `ComicInfoTest` | 12 | Full `ComicInfo.xml` round-trip; Mihon publishing status tags; CDATA/XML entity sanitization; linear parsing of malformed 256 KB inputs. |
 | `StageInvalidationTest` | 2 | Polygon reshaping and brush strokes invalidate cleaned art layers without resetting translated text. |
+| `OutputTagTest` | 3 | Model, endpoint and output settings change the patch-cache key; unused ones do not. |
 | `NaturalSortTest` | 6 | Natural filename sorting (`2` before `10`, `p9` before `p10`, numeric runs longer than `Long.MAX_VALUE`). |
 | `SiteMatchTest` | 6 | URL hostname matching, subdomains, path prefixes, and series-scoped glossary resolution. |
 | `TranslationNotesTest` | 5 | Character pronoun formatting, note composition, character caps (60 chars for terms, 500 for notes). |
@@ -110,7 +111,7 @@ Panelglass adheres to strict testing constraints to keep unit tests deterministi
 | `CustomEndpointTest` | 18 | Custom endpoint normalization; strips `/chat/completions`; rejects insecure or credentialed URLs. |
 | `ModelSizeHintTest` | 3 | Parses small-model parameter hints (e.g. `1.5B`, `0.5B`) from model identifiers. |
 
-### core:data (103 tests)
+### core:data (105 tests)
 | Test Class | Tests | Scope & Key Behaviors Verified |
 |---|---|---|
 | `AppBackupTest` | 9 | Full JSON backup and restore round-trip; safe merging (updates matches, inserts new, deletes nothing); schema validation and size bounds. |
@@ -119,7 +120,7 @@ Panelglass adheres to strict testing constraints to keep unit tests deterministi
 | `Migration5To6Test` | 1 | Database migration from v5 to v6: Studio manga and pages keep their rows and gain an empty lettering font (issue #39). |
 | `RetiredSfxModeTest` | 3 | Backward-compatibility migration of retired Gloss/Overlay SFX modes to Replace mode. |
 | `StudioDaoTest` | 14 | Room operations for Studio library: chapter numbering, page reordering, cascade deletion of image files, orphan sweeps. |
-| `PatchCacheTest` | 5 | Disk LRU cache round-trip; cache eviction under byte budgets; corrupted file recovery. |
+| `PatchCacheTest` | 7 | Disk LRU cache round-trip; cache eviction under byte budgets; corrupted file recovery; clearing one page or all, against late writes. |
 | `ReleaseInfoTest` | 11 | GitHub release JSON parser; draft/prerelease filtering; SHA-256 asset verification; path traversal protection. |
 | `AppUpdatesTest` | 20 | Update lifecycle against local server; update dialog states; APK checksum verification; daily cadence limits. |
 | `SettingsRepositoryTest` | 21 | DataStore settings persistence; where models run (CPU default, the retired Automatic read as the CPU), GPU precision and Faster replies; Custom AI reply wait (offered choices only); language pair history; model preferences; charging-only run states. |
@@ -300,7 +301,7 @@ adb shell cmd package compile -m speed -f com.smnexstudio.panelglass.debug
 - [ ] **Continuous Translation:** Open a live manga chapter; press Start; verify bubbles translate and patch overlays align smoothly during scrolling.
 - [ ] **Zoom & Pan Stability:** Pinch-zoom to 200%; verify patches remain anchored to comic artwork.
 - [ ] **Orientation Handling:** Rotate device between portrait and landscape; verify patches refresh to match the new layout after 1.2 s.
-- [ ] **Translate Whole Page:** Run **⋮ › Translate whole page**; confirm the page does not scroll, translations at the top survive to the end, **Cancel** and **Continue** work, and images that cannot be downloaded are read by scrolling.
+- [ ] **Translate Whole Page:** Run **⋮ › Translate whole page**; confirm the page does not scroll, translations at the top survive to the end, **Stop**, **Continue** and **Clear** work, a model change removes the translations and offers **Translate again**, and images that cannot be downloaded are read by scrolling.
 
 ### 2. AI Translation Engines
 - [ ] **Google Translate (ML Kit):** Translates offline without network; sub-second response times.

@@ -369,7 +369,7 @@ class ReaderViewModel @Inject constructor(
         val bypass = bypassCacheOnce; bypassCacheOnce = false
         var failure: EngineFailure? = null
         try {
-            val result = pipeline.translate(ImageSource.Native(c.bitmap), cfg, imageId = "screen", roi = roi, bypassCache = bypass) { patch ->
+            val result = pipeline.translate(ImageSource.Native(c.bitmap), cfg, imageId = "screen", roi = roi, bypassCache = bypass, group = cacheGroup()) { patch ->
                 // onPatch runs on the pipeline's worker: decode here, never in composition.
                 val img = decodePatch(patch) ?: return@translate
                 val vx = (patch.xPct / 100f * w).toInt(); val vy = (patch.yPct / 100f * h).toInt()
@@ -423,6 +423,8 @@ class ReaderViewModel @Inject constructor(
         }
 
         override fun config() = _ui.value.config
+        override fun signature(): String = _ui.value.config
+            ?.let { listOf(it.src, it.tgt, it.engineId, it.fontId, it.outputTag(), pipeline.cacheWipes).joinToString("\u0000") }.orEmpty()
         override fun settings() = this@ReaderViewModel.settings.value
         override fun pageUrl() = _ui.value.url
         override fun metered() = context.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == true
@@ -444,10 +446,10 @@ class ReaderViewModel @Inject constructor(
 
         override suspend fun translate(
             bitmap: Bitmap, cfg: TranslateConfig, imageId: String, roi: RegionOfInterest?, wholePage: Boolean,
-            bypassCache: Boolean, onStage: (Stage) -> Unit, onPatch: (Patch) -> Unit,
+            group: String, onStage: (Stage) -> Unit, onPatch: (Patch) -> Unit,
         ) = pipeline.translate(
             ImageSource.Native(bitmap), cfg, imageId = imageId, onStage = onStage, roi = roi,
-            bypassCache = bypassCache, wholePage = wholePage, onPatch = onPatch,
+            wholePage = wholePage, group = group, onPatch = onPatch,
         )
 
         override suspend fun capture(): ViewportCapture? {
@@ -480,8 +482,16 @@ class ReaderViewModel @Inject constructor(
         // Starting again after a finished run keeps what it translated and takes what is left.
         if (!pages.active) stopScreen()
         this.capture = capture
+        wholePageUrl = PagePlan.pageKey(_ui.value.url)
         pages.start()
     }
+
+    /** The page Translate whole page was last used on: Retranslate there redoes the whole page. */
+    private var wholePageUrl = ""
+
+    val retranslatesWholePage: Boolean get() = wholePageUrl.isNotEmpty() && wholePageUrl == PagePlan.pageKey(_ui.value.url)
+
+    private fun cacheGroup() = TranslationPipeline.cacheGroup(_ui.value.url)
 
     /** How many page images a run would start with (at most the per-run limit). */
     suspend fun countPages(): Int =
@@ -682,14 +692,23 @@ class ReaderViewModel @Inject constructor(
         }
     }
 
-    /** Re-translate what is on screen: fresh OCR and a fresh engine call (the patch cache is skipped), same engine or a new one. */
+    /**
+     * Forget what this chapter page saved and translate it again, as it was last translated: the whole page, or what
+     * is on screen. For a poor translation, or after switching the engine.
+     */
     fun retranslateScreen(capture: suspend () -> ViewportCapture?) {
-        if (pages.active) {
+        val group = cacheGroup()
+        if (retranslatesWholePage) {
             pages.clear()
-            this.capture = capture
-            pages.start(bypassCache = true)
+            viewModelScope.launch {
+                pipeline.forget(group)
+                startFullPage(capture)
+            }
             return
         }
+        pages.clear()
+        // Marked as forgotten before this returns; this capture also skips the cache, whenever the files go.
+        viewModelScope.launch { pipeline.forget(group) }
         if (!_screen.value.active) { startScreen(capture); bypassCacheOnce = true; translateViewport(); return }
         screenJob?.cancel()
         _screen.update { it.copy(patches = emptyList(), regions = 0, error = null, failure = null) }
@@ -766,6 +785,8 @@ class ReaderViewModel @Inject constructor(
      * Settings may have changed the engine or the languages while the reader was off screen, and there was no page
      * load to pick them up: re-resolve, and re-translate what is on screen when the result would differ.
      */
+    private var seenWipes = pipeline.cacheWipes
+
     private suspend fun reloadConfig() {
         val url = _ui.value.url
         val (s, site) = withContext(Dispatchers.IO) { settingsRepo.current() to siteFor(url) }
@@ -779,7 +800,12 @@ class ReaderViewModel @Inject constructor(
         val before = knownModel
         val modelChanged = cfg.engineId.hasModel && before != null && before.first == cfg.engineId && before.second != model
         knownModel = cfg.engineId to model
-        if (modelChanged && _screen.value.active) { stopScreen(); return }
+        // Whole-page translations made with other settings come off the page; the bar offers to translate again.
+        pages.dropIfChanged()
+        // Saved translations cleared in Settings: what is still drawn goes too.
+        val wiped = pipeline.cacheWipes != seenWipes
+        seenWipes = pipeline.cacheWipes
+        if ((modelChanged || wiped) && _screen.value.active) { stopScreen(); return }
         if (old == null || old == cfg) return
         if (old.engineId != cfg.engineId) prewarm(cfg)
         if (_screen.value.active) { clearScreenPatches(); translateViewport() }
@@ -895,6 +921,7 @@ class ReaderViewModel @Inject constructor(
         if (cfg == null) { pendingEngine = id; return }
         _ui.update { it.copy(config = cfg) }
         rememberModel(id)
+        pages.dropIfChanged()
         prewarm(cfg)
     }
 
@@ -930,6 +957,7 @@ class ReaderViewModel @Inject constructor(
     // ---- MangaWebViewClient.Listener -------------------------------------------------------
 
     override fun onPageStarted(url: String) {
+        if (PagePlan.pageKey(url) != wholePageUrl) wholePageUrl = ""
         pages.clear()
         clearScreenPatches()
         pageText.onPageStarted()

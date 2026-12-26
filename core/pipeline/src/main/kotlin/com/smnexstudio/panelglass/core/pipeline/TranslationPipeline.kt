@@ -107,6 +107,12 @@ class TranslationPipeline @Inject constructor(
     /** The reader's per-group translate cap ([STAGE_TIMEOUT_MS]); tests shorten it. */
     internal var stageTimeoutMs = STAGE_TIMEOUT_MS
 
+    /** Forgets the saved translations of one chapter page. */
+    suspend fun forget(group: String) = patchCache.clearGroup(group)
+
+    /** How often the whole cache was cleared. */
+    val cacheWipes: Long get() = patchCache.wipes
+
     suspend fun translate(
         source: ImageSource,
         cfg: TranslateConfig,
@@ -117,11 +123,13 @@ class TranslationPipeline @Inject constructor(
         bypassCache: Boolean = false,
         /** A whole image, or a slice of one, rather than a viewport: text touching an edge is kept. */
         wholePage: Boolean = false,
+        /** The chapter page this belongs to ([cacheGroup]), so [forget] can drop what it saved. */
+        group: String = "",
         onPatch: (Patch) -> Unit,
     ): Result<PageResult> = withContext(Dispatchers.Default) {
         val started = System.currentTimeMillis()
         try {
-            Result.success(run(source, cfg, imageId, priorContext, onStage, onPatch, started, roi, bypassCache, wholePage))
+            Result.success(run(source, cfg, imageId, priorContext, onStage, onPatch, started, roi, bypassCache, wholePage, group))
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: EngineException) {
@@ -164,15 +172,17 @@ class TranslationPipeline @Inject constructor(
         source: ImageSource, baseCfg: TranslateConfig, imageId: String, priorContext: List<ContextPair>,
         onStage: (Stage) -> Unit, onPatch: (Patch) -> Unit, started: Long,
         roi: RegionOfInterest? = null, bypassCache: Boolean = false, wholePage: Boolean = false,
+        group: String = "",
     ): PageResult {
         // ---- cache -------------------------------------------------------------------------
         onStage(Stage.CACHE)
         // A viewport snapshot (the reader's PixelCopy) or a page image the reader downloaded into memory.
         val native = (source as? ImageSource.Native)?.handle as? Bitmap ?: throw IllegalArgumentException("Unreadable image source")
         val cfg = series.resolve(baseCfg)
-        val hash = nativeHash(native) + if (wholePage) "-page" else ""
+        val stamp = patchCache.stamp()
+        val hash = nativeHash(native) + (if (wholePage) "-page" else "") + "-" + cfg.outputTag()
         val cacheKey = patchCache.key(hash, cfg.src, cfg.tgt, cfg.engineId, PIPELINE_VERSION, cfg.fontId, SeriesResolver.digest(cfg))
-        (if (bypassCache) null else patchCache.get(cacheKey))?.let { hit ->
+        (if (bypassCache) null else patchCache.get(cacheKey, group))?.let { hit ->
             hit.patches.forEach(onPatch)
             onStage(Stage.DONE)
             return PageResult(imageId, hit.width, hit.height, hit.regionCount, hit.patches.size, fromCache = true, timingMs = elapsed(started))
@@ -266,7 +276,7 @@ class TranslationPipeline @Inject constructor(
             return withContext(NonCancellable) {
                 // Every patch is on screen already; encoding them for the cache happens after this image is done.
                 val page = CachedPage(width, height, regions.size, patches.toList())
-                cacheWrites.launch { runCatching { patchCache.put(cacheKey, page) } }
+                cacheWrites.launch { runCatching { patchCache.put(cacheKey, page, group, stamp) } }
                 onStage(Stage.DONE)
                 // Durations only (no text, no URLs): where a slow page spent its time.
                 android.util.Log.i(
@@ -469,6 +479,10 @@ class TranslationPipeline @Inject constructor(
 
         /** Bump whenever rendering changes so stale patches are not served from the disk cache. */
         const val PIPELINE_VERSION = 15
+
+        /** The cache group of a chapter page: a digest of its address, without the #fragment. */
+        fun cacheGroup(url: String): String =
+            if (url.isEmpty()) "" else PatchCache.sha256Hex(url.substringBefore('#').toByteArray()).take(16)
         const val MIN_EDGE = 96
         private const val TAG = "TranslationPipeline"
         const val STAGE_TIMEOUT_MS = 50_000L

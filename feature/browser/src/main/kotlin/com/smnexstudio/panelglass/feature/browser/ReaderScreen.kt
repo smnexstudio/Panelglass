@@ -126,6 +126,8 @@ fun ReaderScreen(
     val seriesNotes by vm.seriesNotes.collectAsStateWithLifecycle()
     // The number of pages a whole-page translation would take; not null means the confirm dialog is up.
     var confirmScan by remember { mutableStateOf<Int?>(null) }
+    // The dialog is up for Retranslate rather than for a first run.
+    var confirmRedo by remember { mutableStateOf(false) }
     val pageRun by vm.pageRun.collectAsStateWithLifecycle()
     val appSettings by vm.settings.collectAsStateWithLifecycle()
 
@@ -205,7 +207,7 @@ fun ReaderScreen(
     }
 
     // Starts a whole-page translation, asking first when the setting says so.
-    val requestScan: suspend () -> Unit = {
+    val requestScan: suspend (Boolean) -> Unit = { redo ->
         val pages = vm.countPages()
         val engine = ui.config?.engineId
         val ask = when (appSettings.scanConfirm) {
@@ -213,7 +215,9 @@ fun ReaderScreen(
             ScanConfirm.NEVER -> false
             ScanConfirm.COSTLY -> engine != null && (engine.needsKey || engine.isLocalLlm)
         }
+        confirmRedo = redo
         if (ask && pages > 0) confirmScan = pages
+        else if (redo) vm.retranslateScreen { captureViewport(webView) }
         else vm.startFullPage { captureViewport(webView) }
     }
 
@@ -235,7 +239,8 @@ fun ReaderScreen(
                 Spacer(Modifier.width(4.dp))
                 TextAction(stringResource(UiR.string.reader_scan_start), Tokens.Yellow) {
                     confirmScan = null
-                    vm.startFullPage { captureViewport(webView) }
+                    if (confirmRedo) vm.retranslateScreen { captureViewport(webView) }
+                    else vm.startFullPage { captureViewport(webView) }
                 }
             }
         }
@@ -278,13 +283,17 @@ fun ReaderScreen(
                     DropdownMenuItem(text = { Text(stringResource(UiR.string.reader_reload)) }, onClick = { menu = false; vm.reload() })
                     DropdownMenuItem(text = { Text(stringResource(if (ui.adBlockEnabled) UiR.string.reader_adblock_turn_off else UiR.string.reader_adblock_turn_on)) }, onClick = { menu = false; vm.toggleAdBlock() })
                     // Fresh OCR + engine call for what is on screen: for a poor translation, or after switching the engine.
-                    DropdownMenuItem(text = { Text(stringResource(UiR.string.reader_retranslate)) }, onClick = { menu = false; vm.retranslateScreen { captureViewport(webView) } })
+                    DropdownMenuItem(text = { Text(stringResource(UiR.string.reader_retranslate)) }, onClick = {
+                        menu = false
+                        if (vm.retranslatesWholePage) scope.launch { requestScan(true) }
+                        else vm.retranslateScreen { captureViewport(webView) }
+                    })
                     // The page's own text (titles, chapter lists), not the art: Chrome's translate bar, on ML Kit.
                     DropdownMenuItem(text = { Text(stringResource(UiR.string.reader_translate_page)) }, onClick = { menu = false; vm.pageText.open() })
                     // The series' names, characters' pronouns and notes: what the engine is told beyond the page.
                     if (ui.config != null) DropdownMenuItem(text = { Text(stringResource(UiR.string.reader_series_memory)) }, onClick = { menu = false; seriesSheet = true })
                     // The whole page: the app scrolls it by itself and translates every stop.
-                    if (ui.config != null) DropdownMenuItem(text = { Text(stringResource(UiR.string.reader_translate_whole_page)) }, onClick = { menu = false; scope.launch { requestScan() } })
+                    if (ui.config != null) DropdownMenuItem(text = { Text(stringResource(UiR.string.reader_translate_whole_page)) }, onClick = { menu = false; scope.launch { requestScan(false) } })
                     if (ui.site == null) DropdownMenuItem(text = { Text(stringResource(UiR.string.reader_add_to_sites)) }, onClick = { menu = false; scope.launch { vm.addCurrentSite() } })
                 }
             }
@@ -383,12 +392,16 @@ fun ReaderScreen(
                         Text(pageRunText(pageRun, vm::failureMessage), style = MaterialTheme.typography.bodyMedium, color = if (trouble) Tokens.Error else Tokens.Bg)
                         Text(vm.engineLabel(), style = MaterialTheme.typography.labelSmall, color = Tokens.InkFaint)
                     }
-                    if (pageRun.running) TextAction(stringResource(UiR.string.action_cancel), Tokens.Yellow) { vm.cancelScan() }
+                    // Stop keeps what is translated; Clear takes it off the page (the saved copies stay).
+                    if (pageRun.running) TextAction(stringResource(UiR.string.reader_stop), Tokens.Yellow) { vm.cancelScan() }
                     else {
-                        if (pageRun.remaining > 0 || pageRun.failed > 0 || pageRun.done < pageRun.total) {
-                            TextAction(stringResource(UiR.string.reader_pages_continue), Tokens.Yellow) { vm.startFullPage { captureViewport(webView) } }
+                        val more = when {
+                            pageRun.message == RunMessage.CHANGED -> UiR.string.reader_pages_again
+                            pageRun.remaining > 0 || pageRun.failed > 0 || pageRun.done < pageRun.total -> UiR.string.reader_pages_continue
+                            else -> null
                         }
-                        TextAction(stringResource(UiR.string.reader_stop), Tokens.Yellow) { vm.stopScreen() }
+                        if (more != null) TextAction(stringResource(more), Tokens.Yellow) { vm.startFullPage { captureViewport(webView) } }
+                        TextAction(stringResource(UiR.string.action_clear), Tokens.Yellow) { vm.stopScreen() }
                     }
                 }
             } else if (screen.active) {
@@ -450,6 +463,7 @@ private fun pageRunText(run: PageRun, reason: (EngineFailure) -> String): String
         RunMessage.NO_PAGES -> return stringResource(UiR.string.reader_pages_none)
         RunMessage.PAUSED -> stringResource(UiR.string.reader_scan_paused)
         RunMessage.STOPPED -> stringResource(UiR.string.error_translation_failed)
+        RunMessage.CHANGED -> return stringResource(UiR.string.reader_pages_changed)
         null -> null
     }
     val scrolling = if (run.phase == RunPhase.SCROLLING) stringResource(UiR.string.reader_pages_scrolling, counts) else counts

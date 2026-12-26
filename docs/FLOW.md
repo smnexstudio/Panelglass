@@ -186,7 +186,9 @@ mt.js lists the images (lazy ones included) → visible first, then below, then 
 - **Limits:** Settings › Sites › Translate whole page sets pages at once and pages per run (unlimited by default).
 - **Retries:** only transient failures are retried, with growing waits, until eight rounds in a row translate nothing. A missing key, spent quota or missing language pack ends the run.
 - **Scroll fallback:** scrolls to each image that could not be downloaded, optionally shrinking it (never below its own resolution), and restores the page afterwards. A touch stops it. It can be turned off.
-- **Cancellation:** **Cancel** stops the run and keeps what is translated; **Continue** takes the rest; **Stop** removes the translations.
+- **Controls:** **Stop** keeps what is translated; **Continue** takes the rest; **Clear** removes the translations from the page (the cache keeps them).
+- **Settings changes:** a change to the engine, model, endpoint, languages, font or output settings, or a cleared cache, removes the run's translations and offers **Translate again**. Nothing is sent until then.
+- **Retranslate:** forgets what the chapter page saved, then translates it again as it was last translated.
 
 ---
 
