@@ -166,6 +166,7 @@ private fun settingsIndex(vm: SettingsViewModel): List<SearchHit> {
         s(UiR.string.key_base_url), s(UiR.string.key_model), s(UiR.string.set_api_key),
     ) + vm.engines.map { it.uiName() } + EngineId.GOOGLE.uiName()) +
         hits(SettingsPage.LANGUAGES, listOf(
+            s(UiR.string.set_outside_title), s(UiR.string.set_outside_row), s(UiR.string.set_outside_effects),
             pageTitle(SettingsPage.LANGUAGES), s(UiR.string.lang_source), s(UiR.string.lang_target), s(UiR.string.set_recent_pairs),
             s(UiR.string.settings_notes), s(UiR.string.set_glossary_title), s(UiR.string.studio_role_sfx),
         )) +

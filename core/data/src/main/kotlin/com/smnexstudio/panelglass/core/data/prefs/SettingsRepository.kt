@@ -16,6 +16,7 @@ import com.smnexstudio.panelglass.core.model.Lang
 import com.smnexstudio.panelglass.core.model.QwenBackend
 import com.smnexstudio.panelglass.core.model.GpuPrecisionChoice
 import com.smnexstudio.panelglass.core.model.Settings
+import com.smnexstudio.panelglass.core.model.NonBubbleText
 import com.smnexstudio.panelglass.core.model.SfxMode
 import com.smnexstudio.panelglass.core.model.TranslationNotes
 import kotlinx.coroutines.flow.Flow
@@ -45,6 +46,7 @@ class SettingsRepository @Inject constructor(
         /** A Studio font id; "" is Auto. */
         val readerFont = stringPreferencesKey("readerFont")
         val sfx = stringPreferencesKey("sfxMode")
+        val nonBubbleText = stringPreferencesKey("nonBubbleText")
         val free = stringPreferencesKey("freeTextMode")
         val quality = intPreferencesKey("patchQuality")
         val translateOnOpen = booleanPreferencesKey("translateOnOpen")
@@ -98,6 +100,7 @@ class SettingsRepository @Inject constructor(
                 else -> id.ifEmpty { null }
             },
             sfxMode = p[K.sfx]?.let { enumOrNull<SfxMode>(it) } ?: d.sfxMode,
+            nonBubbleText = p[K.nonBubbleText]?.let { enumOrNull<NonBubbleText>(it) } ?: d.nonBubbleText,
             freeTextMode = p[K.free]?.let { enumOrNull<FreeTextMode>(it) } ?: d.freeTextMode,
             patchQuality = p[K.quality] ?: d.patchQuality,
             translateOnOpen = p[K.translateOnOpen] ?: d.translateOnOpen,
@@ -192,6 +195,7 @@ class SettingsRepository @Inject constructor(
     suspend fun setAutoUpdateCheck(v: Boolean) { dataStore.edit { it[K.autoUpdateCheck] = v } }
 
     /** How the reader treats sound effects; read since the start, but nothing could set it before. */
+    suspend fun setNonBubbleText(v: NonBubbleText) { dataStore.edit { it[K.nonBubbleText] = v.name } }
     suspend fun setSfxMode(v: SfxMode) { dataStore.edit { it[K.sfx] = v.name } }
     suspend fun setTranslationNotes(v: String) {
         dataStore.edit { it[K.translationNotes] = v.trim().take(TranslationNotes.MAX_CHARS) }

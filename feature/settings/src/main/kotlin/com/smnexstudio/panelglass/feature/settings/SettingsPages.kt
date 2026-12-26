@@ -78,6 +78,7 @@ import com.smnexstudio.panelglass.core.model.FontRole
 import com.smnexstudio.panelglass.core.model.ModelState
 import com.smnexstudio.panelglass.core.model.QwenBackend
 import com.smnexstudio.panelglass.core.model.GpuPrecisionChoice
+import com.smnexstudio.panelglass.core.model.NonBubbleText
 import com.smnexstudio.panelglass.core.model.SfxMode
 import com.smnexstudio.panelglass.core.model.TranslationNotes
 import com.smnexstudio.panelglass.core.ui.ActionRow
@@ -354,6 +355,22 @@ private fun LanguagesPage(vm: SettingsViewModel, sheets: SettingsSheets, onBack:
             )
         }
         PageNote(stringResource(UiR.string.settings_notes_note))
+
+        SectionLabel(stringResource(UiR.string.set_outside_title))
+        var choosingOutside by remember { mutableStateOf(false) }
+        val outsideNames = mapOf(
+            NonBubbleText.ALL to stringResource(UiR.string.set_outside_all),
+            NonBubbleText.SKIP_EFFECTS to stringResource(UiR.string.set_outside_effects),
+            NonBubbleText.NARRATION_ONLY to stringResource(UiR.string.set_outside_narration),
+        )
+        TokenCard(Modifier.padding(horizontal = 16.dp)) {
+            ValueRow(stringResource(UiR.string.set_outside_row), outsideNames.getValue(s.nonBubbleText), onClick = { choosingOutside = true })
+        }
+        PageNote(stringResource(UiR.string.set_outside_note))
+        if (choosingOutside) ChoiceSheet(
+            stringResource(UiR.string.set_outside_title), NonBubbleText.entries.toList(), s.nonBubbleText, { outsideNames.getValue(it) },
+            onPick = { vm.setNonBubbleText(it); choosingOutside = false }, onDismiss = { choosingOutside = false },
+        )
 
         SectionLabel(stringResource(UiR.string.studio_role_sfx))
         TokenCard(Modifier.padding(horizontal = 16.dp)) {

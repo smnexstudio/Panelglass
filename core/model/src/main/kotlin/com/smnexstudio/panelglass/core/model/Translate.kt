@@ -11,6 +11,7 @@ data class TranslateConfig(
     val tgt: Lang,
     val engineId: EngineId,
     val sfxMode: SfxMode = SfxMode.REPLACE,
+    val nonBubbleText: NonBubbleText = NonBubbleText.ALL,
     val freeTextMode: FreeTextMode = FreeTextMode.OVERLAY,
     /** The lettering font, a Studio font id; null is the target language's default ([Settings.readerFontId]). */
     val fontId: String? = null,

@@ -47,7 +47,8 @@ class RegionBuilder(private val clusterer: RegionClusterer = RegionClusterer()) 
             // The balloon the text sits in is where the translation may spread out; the text box stays the erase area.
             val balloon = if (seed == null) null else balloons.firstOrNull { it.bbox.contains(box.bbox.centerX.toInt(), box.bbox.centerY.toInt()) }?.bbox
                 ?: box.bbox.takeIf { box.kind == BoxKind.BUBBLE }
-            out += BuiltRegion(built.copy(container = balloon), seed, boxed = true)
+            val inBubble = seed != null || balloons.any { it.bbox.contains(box.bbox.centerX.toInt(), box.bbox.centerY.toInt()) }
+            out += BuiltRegion(built.copy(container = balloon, inBubble = inBubble), seed, boxed = true)
         }
         for (r in clusterer.cluster(loose, lang)) out += BuiltRegion(r, null)
         return out

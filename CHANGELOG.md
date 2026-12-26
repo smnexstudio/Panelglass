@@ -7,6 +7,10 @@ workflow publishes the version's section as the GitHub Release notes.
 
 ## [Unreleased]
 
+### Added
+
+- **Text outside speech bubbles** (Settings › Languages, notes & sound effects): translate everything (as before), skip sound effects and very short words, or translate only bubbles and narration.
+
 ## [0.8.0] - 2026-12-19
 
 ### Added

@@ -24,6 +24,7 @@ import com.smnexstudio.panelglass.core.engine.EngineResolution
 import com.smnexstudio.panelglass.core.engine.llm.GeminiEngine
 import com.smnexstudio.panelglass.core.ui.message
 import com.smnexstudio.panelglass.core.model.ModelState
+import com.smnexstudio.panelglass.core.model.NonBubbleText
 import com.smnexstudio.panelglass.core.model.SfxMode
 import com.smnexstudio.panelglass.core.data.update.AppUpdates
 import android.content.Context
@@ -320,6 +321,7 @@ class SettingsViewModel @Inject constructor(
         repo.setStudioExportFolder(tree?.toString())
     }
 
+    fun setNonBubbleText(v: NonBubbleText) = viewModelScope.launch { repo.setNonBubbleText(v) }
     fun setSfxMode(v: SfxMode) = viewModelScope.launch { repo.setSfxMode(v) }
 
     /** Settings › About: the installed version, and a check for a newer release (shown by the app-wide dialog). */

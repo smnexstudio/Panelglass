@@ -37,7 +37,7 @@ For architectural components under test, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
-│  TOTAL JVM UNIT TESTS: 962 tests across 127 test classes (all passing) │
+│  TOTAL JVM UNIT TESTS: 968 tests across 128 test classes (all passing) │
 │  INSTRUMENTED TESTS:   2 on-device hardware tests                      │
 │  CODE COVERAGE (from the last 690-test run, not yet re-measured):      │
 │  56.9% Line / 41.7% Branch; logic 66.9%, Compose UI 41.8%              │
@@ -93,13 +93,14 @@ Panelglass adheres to strict testing constraints to keep unit tests deterministi
 
 ## Unit Test Catalog by Module
 
-### core:model (77 tests)
+### core:model (82 tests)
 | Test Class | Tests | Scope & Key Behaviors Verified |
 |---|---|---|
 | `BubbleFontTest` | 4 | Font identifier serialization; migration of legacy font names; Studio catalog ID mapping. |
 | `FontChainTest` | 4 | Studio lettering font (issue #39): bubble's own, else the page's, else the manga's, else the language default; sound effects keep their own. |
 | `ComicInfoTest` | 12 | Full `ComicInfo.xml` round-trip; Mihon publishing status tags; CDATA/XML entity sanitization; linear parsing of malformed 256 KB inputs. |
 | `StageInvalidationTest` | 2 | Polygon reshaping and brush strokes invalidate cleaned art layers without resetting translated text. |
+| `NonBubbleFilterTest` | 5 | Which text outside speech bubbles is skipped: effect words, short words, narration kept, bubbles never. |
 | `NaturalSortTest` | 6 | Natural filename sorting (`2` before `10`, `p9` before `p10`, numeric runs longer than `Long.MAX_VALUE`). |
 | `SiteMatchTest` | 6 | URL hostname matching, subdomains, path prefixes, and series-scoped glossary resolution. |
 | `TranslationNotesTest` | 5 | Character pronoun formatting, note composition, character caps (60 chars for terms, 500 for notes). |
@@ -149,14 +150,14 @@ Panelglass adheres to strict testing constraints to keep unit tests deterministi
 | `OfflineEnginesTest` | 4 | Airplane mode verification: ensures ML Kit and local models never attempt network calls. |
 | `ModelPinningTest` | 3 | Verifies hardcoded Hugging Face commit hashes and SHA-256 fingerprints for models. |
 
-### core:ocr (45 tests)
+### core:ocr (46 tests)
 | Test Class | Tests | Scope & Key Behaviors Verified |
 |---|---|---|
 | `HighContrastTest` | 3 | Otsu binarization and inversion for light lettering on dark art backgrounds. |
 | `MissedTextTest` | 4 | PP-OCRv6 second pass: probability component clipping; adjacent character block merging (`타` + `닥`). |
 | `UnsureFreeTextTest` | 2 | manga-ocr confidence filtering: drops free-text readings below 0.80 confidence to stop hallucinations. |
 | `RegionClustererTest` | 9 | Merging adjacent vertical columns (RTL); top-to-bottom horizontal line merging; line spacing limits. |
-| `RegionBuilderTest` | 7 | Assembles bounding boxes into semantic text regions; suppresses punctuation-only lines. |
+| `RegionBuilderTest` | 8 | Assembles bounding boxes into semantic text regions; suppresses punctuation-only lines. |
 | `RegionClassifierTest` | 6 | Outer ring pixel analysis: classifies `ENCLOSED`, `CAPTION`, `FREE`, `SFX`, `IN_SCENE`. |
 | `CropGeometryTest` | 4 | Dynamic crop scaling; ±90° rotated shadow pass coordinate re-mapping. |
 | `MangaOcrRepeatTest` | 3 | Deduplication of autoregressive repetition loops in manga-ocr output. |
