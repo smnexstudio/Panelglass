@@ -195,7 +195,7 @@ internal object StatusDiscSpec {
 }
 
 @Composable
-private fun StatusDiscContent(state: ScreenSession, modifier: Modifier) {
+internal fun StatusDiscContent(state: ScreenSession, modifier: Modifier) {
     Box(
         modifier.size(StatusDiscSpec.SIZE_DP.dp).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f), CircleShape),
         contentAlignment = Alignment.Center,

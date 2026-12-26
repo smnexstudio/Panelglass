@@ -37,7 +37,7 @@ For architectural components under test, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
-│  TOTAL JVM UNIT TESTS: 962 tests across 127 test classes (all passing) │
+│  TOTAL JVM UNIT TESTS: 961 tests across 129 test classes (all passing) │
 │  INSTRUMENTED TESTS:   2 on-device hardware tests                      │
 │  CODE COVERAGE (from the last 690-test run, not yet re-measured):      │
 │  56.9% Line / 41.7% Branch; logic 66.9%, Compose UI 41.8%              │
@@ -191,11 +191,13 @@ Panelglass adheres to strict testing constraints to keep unit tests deterministi
 | `TileDetectionTest` | 8 | Overlapping tile plan for tall webtoon strips and merging of boxes seen in two tiles. |
 | `SeriesResolverTest` | 2 | Series glossary and notes merged and hashed into the cache key before lookup. |
 
-### feature:browser (67 tests)
+### feature:browser (66 tests)
 | Test Class | Tests | Scope & Key Behaviors Verified |
 |---|---|---|
 | `BlockListTest` | 11 | Parses AdBlock and hosts formats; verifies exact host and subdomain blocking rules. |
-| `PageScanPlanTest` | 17 | Whole-page scan planner: 70% step sizing; 96 MB patch cache memory budget; edge cases. |
+| `PagePlanTest` | 8 | Whole-page planning: which images are pages, their order, slices of tall strips, zoom limit, progress, retry rules. |
+| `PageQueueTest` | 4 | Ordered work with a bounded number of workers; a fatal item ends the run; a lowered limit. |
+| `PageImageFetcherTest` | 4 | Page image downloads refuse non-HTTPS, private and blocked addresses; referrer rules. |
 | `PatchAnchorTest` | 8 | Pins patches to underlying DOM image keys; maintains alignment during zoom and scroll. |
 | `SessionLanguagesTest` | 4 | Session language resolution: site overrides vs. DOM auto-detection vs. intent extras. |
 | `SeriesMemoryTest` | 2 | Scoped series glossary updates; ensures writes commit before viewport retranslates. |
@@ -298,7 +300,7 @@ adb shell cmd package compile -m speed -f com.smnexstudio.panelglass.debug
 - [ ] **Continuous Translation:** Open a live manga chapter; press Start; verify bubbles translate and patch overlays align smoothly during scrolling.
 - [ ] **Zoom & Pan Stability:** Pinch-zoom to 200%; verify patches remain anchored to comic artwork.
 - [ ] **Orientation Handling:** Rotate device between portrait and landscape; verify patches refresh to match the new layout after 1.2 s.
-- [ ] **Whole-Page Scan:** Run **⋮ › Translate whole page**; confirm auto-scrolling, 30% overlap retention, and memory budget containment.
+- [ ] **Translate Whole Page:** Run **⋮ › Translate whole page**; confirm the page does not scroll, translations at the top survive to the end, **Cancel** and **Continue** work, and images that cannot be downloaded are read by scrolling.
 
 ### 2. AI Translation Engines
 - [ ] **Google Translate (ML Kit):** Translates offline without network; sub-second response times.

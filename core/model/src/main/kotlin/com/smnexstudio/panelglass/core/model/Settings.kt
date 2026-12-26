@@ -63,6 +63,17 @@ data class Settings(
     val studioExportFolder: String? = null,
     /** Models and language packs download over Wi-Fi only (Settings › Models & downloads); off allows mobile data too. */
     val downloadWifiOnly: Boolean = true,
+    /** Translate whole page (Settings › Sites): pages translated at the same time. */
+    val scanPagesAtOnce: Int = 2,
+    /** The most pages one run takes (the rest wait for Continue); 0 is unlimited. */
+    val scanMaxPages: Int = 0,
+    val scanConfirm: ScanConfirm = ScanConfirm.COSTLY,
+    /** Page images are downloaded on unmetered networks only. */
+    val scanWifiOnly: Boolean = false,
+    /** Pages that could not be downloaded are read by scrolling to them. */
+    val scanScrollFallback: Boolean = true,
+    /** The scroll scan shrinks images, never below their natural resolution. */
+    val scanZoomOut: Boolean = true,
     /** Server address for Custom AI; not a secret. */
     val customBaseUrl: String = "",
     /**
@@ -86,6 +97,8 @@ data class Settings(
     }
 
     companion object {
+        val SCAN_PAGES_AT_ONCE = listOf(1, 2, 3, 4)
+        val SCAN_MAX_PAGES = listOf(20, 50, 100, 200, 0)
         /** Former defaults the providers now refuse ("no longer available to new users"). */
         val RETIRED_MODELS = setOf("gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.0-flash-lite")
 
@@ -112,3 +125,6 @@ data class Settings(
         customTimeoutMs = customTimeoutMs,
     )
 }
+
+/** When Translate whole page asks before it starts. */
+enum class ScanConfirm { ALWAYS, COSTLY, NEVER }

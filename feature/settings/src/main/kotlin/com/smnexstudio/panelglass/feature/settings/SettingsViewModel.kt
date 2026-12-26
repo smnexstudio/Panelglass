@@ -45,6 +45,7 @@ import com.smnexstudio.panelglass.core.model.QwenBackend
 import com.smnexstudio.panelglass.core.model.GpuPrecisionChoice
 import com.smnexstudio.panelglass.core.model.RegionItem
 import com.smnexstudio.panelglass.core.model.RegionKind
+import com.smnexstudio.panelglass.core.model.ScanConfirm
 import com.smnexstudio.panelglass.core.model.Settings
 import com.smnexstudio.panelglass.core.model.TranslateRequest
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -209,6 +210,12 @@ class SettingsViewModel @Inject constructor(
     }
 
     // ---- browsing / storage ------------------------------------------------------------------
+    fun setScanPagesAtOnce(v: Int) = viewModelScope.launch { repo.setScanPagesAtOnce(v) }
+    fun setScanMaxPages(v: Int) = viewModelScope.launch { repo.setScanMaxPages(v) }
+    fun setScanConfirm(v: ScanConfirm) = viewModelScope.launch { repo.setScanConfirm(v) }
+    fun setScanWifiOnly(v: Boolean) = viewModelScope.launch { repo.setScanWifiOnly(v) }
+    fun setScanScrollFallback(v: Boolean) = viewModelScope.launch { repo.setScanScrollFallback(v) }
+    fun setScanZoomOut(v: Boolean) = viewModelScope.launch { repo.setScanZoomOut(v) }
     fun setAdBlock(v: Boolean) = viewModelScope.launch { repo.setAdBlockDefault(v) }
     /**
      * Where models run, GPU precision and Faster replies take effect at a model's next call: one loaded with another

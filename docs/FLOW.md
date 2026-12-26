@@ -175,19 +175,18 @@ Patches are rendered as native Android Compose layers above the WebView:
 Accessed via reader **⋮ › Translate whole page**:
 
 ```
-┌────────────────────────────────────────────────────────┐
-│ 1. Compute Steps   → 70% viewport steps (30% overlap)  │
-│ 2. Scroll & Settle → 700 ms settle delay per step       │
-│ 3. Lazy Page Check → Poll bottom 1.5 s for new content │
-│ 4. Return to Start → Auto-scrolls back when finished   │
-└────────────────────────────────────────────────────────┘
+mt.js lists the images (lazy ones included) → visible first, then below, then above
+  → N workers: download → decode (tall strips in slices) → detect → translate → render
+  → patches kept compressed, placed as fractions of their image
+  → scroll fallback for images that could not be downloaded
 ```
 
-- **Overlap Protection:** Scans in 70% viewport steps (30% overlap), ensuring no speech bubble is cut in half. Maximum 120 steps per chapter.
-- **Lazy Load Growth:** Evaluates page height via JavaScript after each step. At the bottom, waits 1.5 s to detect lazy-loaded comic pages.
-- **96 MB Bitmap Memory Budget:** Replaces the 3-screen pruning rule with a strict **96 MB** decoded bitmap cache budget (`PAGE_PATCH_BUDGET_BYTES`). Farthest patches are dropped first if memory exceeds the threshold.
-- **Cancellation:** **Cancel scan** stops the loop and scrolls back to where it started. Touching the page also stops it, but stays where the reader scrolled to.
-- **Failure Resilience:** Transient failures (network, unavailable, overloaded) are retried twice (after 2 s, then 4 s); a stop that still fails is skipped and counted as a gap. A missing key, exhausted quota or missing language pack ends the scan at once, since every later stop would fail the same way, and the bar offers the fix.
+- **Downloads:** HTTPS only, never a private or loopback address (checked on every redirect and resolved address), block lists applied, size capped, held in memory. The request carries the WebView's cookies, user agent and referrer.
+- **Memory:** no translation is dropped. Patches stay as WEBP bytes; a byte-bounded cache decodes those near the screen.
+- **Limits:** Settings › Sites › Translate whole page sets pages at once and pages per run (unlimited by default).
+- **Retries:** only transient failures are retried, with growing waits, until eight rounds in a row translate nothing. A missing key, spent quota or missing language pack ends the run.
+- **Scroll fallback:** scrolls to each image that could not be downloaded, optionally shrinking it (never below its own resolution), and restores the page afterwards. A touch stops it. It can be turned off.
+- **Cancellation:** **Cancel** stops the run and keeps what is translated; **Continue** takes the rest; **Stop** removes the translations.
 
 ---
 

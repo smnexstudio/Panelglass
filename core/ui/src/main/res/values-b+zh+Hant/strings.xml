@@ -218,13 +218,8 @@
     <string name="app_language">語言</string>
     <string name="reader_translate_page">翻譯網頁</string>
     <string name="reader_translate_whole_page">翻譯整頁</string>
-    <string name="reader_scan_progress">正在掃描頁面… %1$d / %2$d</string>
-    <string name="reader_scan_cancel">取消掃描</string>
-    <string name="reader_scan_gaps">未能翻譯的部分：%1$d</string>
-    <string name="reader_scan_no_scroll">此頁面無法整體捲動，因此只翻譯了可見部分</string>
     <string name="reader_scan_paused">掃描已停止：執行時請保持應用程式開啟</string>
     <string name="reader_scan_confirm_title">翻譯整個頁面？</string>
-    <string name="reader_scan_confirm_body">將使用 %2$s 依序翻譯約 %1$d 個畫面。這可能消耗大量服務商額度，或在裝置上需要較長時間。</string>
     <string name="reader_scan_start">翻譯</string>
     <string name="pt_detect">偵測語言</string>
     <string name="pt_detected">%1$s（已偵測）</string>
@@ -854,4 +849,34 @@
     <string name="key_wait_minutes">%1$d 分鐘</string>
     <string name="studio_rotation_note">旋轉對白框內的文字。</string>
     <string name="studio_rotation_reset">重設旋轉</string>
+    <string name="reader_pages_scrolling">Scrolling · %1$s</string>
+    <string name="reader_pages_continue">Continue</string>
+    <string name="reader_pages_wifi">Waiting for Wi-Fi: this is set to download on Wi-Fi only</string>
+    <string name="reader_pages_none">No page images to download here</string>
+    <string name="set_scan_at_once">Pages at once</string>
+    <string name="set_scan_max">Max pages per run</string>
+    <string name="set_scan_unlimited">Unlimited</string>
+    <string name="reader_pages_waiting">%1$s · retrying in %2$d s</string>
+    <string name="set_scan_confirm">Ask before starting</string>
+    <string name="set_scan_confirm_always">Always</string>
+    <string name="set_scan_confirm_costly">Paid or on-device engines</string>
+    <string name="set_scan_confirm_never">Never</string>
+    <string name="set_scan_wifi">Download on Wi-Fi only</string>
+    <string name="set_scan_wifi_note">Page images are fetched only on unmetered networks</string>
+    <string name="set_scan_fallback">Scroll scan when download fails</string>
+    <string name="set_scan_fallback_note">The app scrolls to pages it could not download and reads them on screen</string>
+    <string name="set_scan_zoom">Zoom out while scanning</string>
+    <string name="set_scan_zoom_note">Fits more on screen, never below the image\'s own resolution</string>
+    <plurals name="reader_pages_progress">
+        <item quantity="other">%1$d%% · %2$d of %3$d pages</item>
+    </plurals>
+    <plurals name="reader_pages_failed">
+        <item quantity="other">%1$d pages failed</item>
+    </plurals>
+    <plurals name="reader_pages_remaining">
+        <item quantity="other">%1$d more pages: tap Continue</item>
+    </plurals>
+    <plurals name="reader_pages_confirm_body">
+        <item quantity="other">About %1$d pages will be translated with %2$s. This can use a lot of your provider\'s quota, or take a while on the device.</item>
+    </plurals>
 </resources>
