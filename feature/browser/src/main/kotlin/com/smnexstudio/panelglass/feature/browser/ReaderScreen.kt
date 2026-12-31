@@ -355,6 +355,8 @@ fun ReaderScreen(
                         else -> ErrorRow(message, stringResource(UiR.string.action_use_google_translate)) { vm.switchToOnDevice { captureViewport(webView) } }
                     }
                 }
+                // Too many requests, or a reply nothing could be read from: say so.
+                is EngineFailure.RateLimited, is EngineFailure.Malformed -> ErrorRow(vm.failureMessage(failure), null, null)
                 else -> Unit
             }
             if (seriesSheet) SeriesMemorySheet(

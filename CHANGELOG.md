@@ -14,6 +14,9 @@ workflow publishes the version's section as the GitHub Release notes.
 ### Fixed
 
 - Saved translations are no longer reused after the model, the Custom AI address, or a setting that changes the result was changed. Retranslate forgets everything the chapter page had saved, not only what is on screen.
+### Fixed
+
+- A per-minute limit of Gemini is no longer reported as a spent quota, and the reader now says when an engine is rate limiting or returned an unusable reply instead of showing nothing.
 
 ## [0.8.0] - 2026-12-19
 
