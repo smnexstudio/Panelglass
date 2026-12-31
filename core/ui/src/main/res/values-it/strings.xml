@@ -870,4 +870,6 @@
     <string name="key_wait_minutes">%1$d min</string>
     <string name="studio_rotation_note">Ruota il testo all’interno del fumetto.</string>
     <string name="studio_rotation_reset">Azzera rotazione</string>
+    <string name="set_storage_clear_title">Clear saved translations</string>
+    <string name="set_storage_clear_note">Every chapter is translated again when you next read it</string>
 </resources>

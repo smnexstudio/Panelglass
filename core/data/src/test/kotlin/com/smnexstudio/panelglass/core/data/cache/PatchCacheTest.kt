@@ -43,6 +43,33 @@ class PatchCacheTest {
     }
 
     @Test
+    fun clearingOnePageLeavesTheOthersAndALateWriteStaysOut() = runTest {
+        val cache = PatchCache(dir)
+        val key = cache.key("abc", Lang.JA, Lang.EN, EngineId.GEMINI, 1)
+        val before = cache.stamp()
+        cache.put(key, page(1, 64), "one", before)
+        cache.put(key, page(1, 64), "two", before)
+        cache.clearGroup("one")
+        cache.put(key, page(1, 64), "one", before)
+        assertNull(cache.get(key, "one"))
+        assertNotNull(cache.get(key, "two"))
+        cache.put(key, page(1, 64), "one", cache.stamp())
+        assertNotNull(cache.get(key, "one"))
+    }
+
+    @Test
+    fun aTranslationStartedBeforeClearingAllIsNotSaved() = runTest {
+        val cache = PatchCache(dir)
+        val key = cache.key("abc", Lang.JA, Lang.EN, EngineId.GEMINI, 1)
+        val before = cache.stamp()
+        cache.clear()
+        cache.put(key, page(1, 64), "one", before)
+        assertNull(cache.get(key, "one"))
+        assertEquals(1L, cache.wipes)
+        assertEquals(0L, cache.sizeBytes())
+    }
+
+    @Test
     fun evictsLeastRecentlyUsedWhenOverBudget() = runTest {
         // A clock a second per tick: the LRU order never depends on the file system's mtime resolution or on sleeps.
         var clock = 1_700_000_000_000L

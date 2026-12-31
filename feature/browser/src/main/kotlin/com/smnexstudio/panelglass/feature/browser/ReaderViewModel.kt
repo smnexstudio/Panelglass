@@ -406,7 +406,7 @@ class ReaderViewModel @Inject constructor(
         val bypass = bypassCacheOnce; bypassCacheOnce = false
         var failure: EngineFailure? = null
         try {
-            val result = pipeline.translate(ImageSource.Native(c.bitmap), cfg, imageId = "screen", roi = roi, bypassCache = bypass) { patch ->
+            val result = pipeline.translate(ImageSource.Native(c.bitmap), cfg, imageId = "screen", roi = roi, bypassCache = bypass, group = TranslationPipeline.cacheGroup(_ui.value.url)) { patch ->
                 // onPatch runs on the pipeline's worker: decode here, never in composition.
                 val img = decodePatch(patch) ?: return@translate
                 val vx = (patch.xPct / 100f * w).toInt(); val vy = (patch.yPct / 100f * h).toInt()
@@ -805,6 +805,9 @@ class ReaderViewModel @Inject constructor(
     /** Re-translate what is on screen: fresh OCR and a fresh engine call (the patch cache is skipped), same engine or a new one. */
     fun retranslateScreen(capture: suspend () -> ViewportCapture?) {
         cancelScan(restore = false)
+        // Everything this chapter page saved goes, not only what is on screen now.
+        val group = TranslationPipeline.cacheGroup(_ui.value.url)
+        viewModelScope.launch { pipeline.forget(group) }
         if (!_screen.value.active) { startScreen(capture); bypassCacheOnce = true; translateViewport(); return }
         screenJob?.cancel()
         _screen.update { it.copy(patches = emptyList(), regions = 0, error = null, failure = null) }
@@ -883,6 +886,8 @@ class ReaderViewModel @Inject constructor(
      * Settings may have changed the engine or the languages while the reader was off screen, and there was no page
      * load to pick them up: re-resolve, and re-translate what is on screen when the result would differ.
      */
+    private var seenWipes = pipeline.cacheWipes
+
     private suspend fun reloadConfig() {
         val url = _ui.value.url
         val (s, site) = withContext(Dispatchers.IO) { settingsRepo.current() to siteFor(url) }
@@ -896,7 +901,10 @@ class ReaderViewModel @Inject constructor(
         val before = knownModel
         val modelChanged = cfg.engineId.hasModel && before != null && before.first == cfg.engineId && before.second != model
         knownModel = cfg.engineId to model
-        if (modelChanged && _screen.value.active) { stopScreen(); return }
+        // Saved translations cleared in Settings: what is still drawn goes too.
+        val wiped = pipeline.cacheWipes != seenWipes
+        seenWipes = pipeline.cacheWipes
+        if ((modelChanged || wiped) && _screen.value.active) { stopScreen(); return }
         if (old == null || old == cfg) return
         if (old.engineId != cfg.engineId) prewarm(cfg)
         if (_screen.value.active) { clearScreenPatches(); translateViewport() }

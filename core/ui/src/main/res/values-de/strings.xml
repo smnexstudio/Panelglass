@@ -870,4 +870,6 @@
     <string name="key_wait_minutes">%1$d min</string>
     <string name="studio_rotation_note">Dreht die Schrift in ihrer Sprechblase.</string>
     <string name="studio_rotation_reset">Drehung zurücksetzen</string>
+    <string name="set_storage_clear_title">Clear saved translations</string>
+    <string name="set_storage_clear_note">Every chapter is translated again when you next read it</string>
 </resources>
