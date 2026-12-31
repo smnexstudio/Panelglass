@@ -7,6 +7,10 @@ workflow publishes the version's section as the GitHub Release notes.
 
 ## [Unreleased]
 
+### Fixed
+
+- A per-minute limit of Gemini is no longer reported as a spent quota, and the reader now says when an engine is rate limiting or returned an unusable reply instead of showing nothing.
+
 ## [0.8.0] - 2026-12-19
 
 ### Added

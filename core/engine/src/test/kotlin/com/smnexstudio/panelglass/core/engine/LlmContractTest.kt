@@ -147,6 +147,12 @@ class LlmContractTest {
     fun statusMapping() {
         assertTrue(HttpEngineSupport.mapStatus(EngineId.GEMINI, 401, "", null) is EngineFailure.MissingKey)
         assertTrue(HttpEngineSupport.mapStatus(EngineId.GEMINI, 429, "quota exceeded", null) is EngineFailure.QuotaExceeded)
+        // Gemini's per-minute limit speaks of a "current quota" but passes by itself; the per-day one does not.
+        val minute = """{"error":{"message":"You exceeded your current quota","details":[{"quotaId":"RequestsPerMinutePerProject"},{"retryDelay":"37s"}]}}"""
+        val limited = HttpEngineSupport.mapStatus(EngineId.GEMINI, 429, minute, null)
+        assertTrue(limited is EngineFailure.RateLimited && limited.retryAfterMs == 37_000L)
+        val day = minute.replace("PerMinute", "PerDay")
+        assertTrue(HttpEngineSupport.mapStatus(EngineId.GEMINI, 429, day, null) is EngineFailure.QuotaExceeded)
         val rl = HttpEngineSupport.mapStatus(EngineId.GEMINI, 429, "slow down", "5")
         assertTrue(rl is EngineFailure.RateLimited && rl.retryAfterMs == 5_000L)
         assertTrue(HttpEngineSupport.mapStatus(EngineId.DEEPL, 456, "", null) is EngineFailure.QuotaExceeded)

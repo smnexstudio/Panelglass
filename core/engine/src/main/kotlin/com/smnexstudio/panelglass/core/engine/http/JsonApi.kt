@@ -147,7 +147,11 @@ class HttpEngineSupport(
                 402 -> EngineFailure.QuotaExceeded(engine)
                 // The server gave up waiting for the request: transient, like a timeout.
                 408 -> EngineFailure.Network(engine, NetworkKind.TIMEOUT)
-                429 -> if ("quota" in lower || "billing" in lower || "insufficient" in lower || "exceeded your current" in lower) EngineFailure.QuotaExceeded(engine)
+                // Gemini words a per-minute limit as "exceeded your current quota" too: its quota id and delay tell.
+                429 -> if ("perminute" in lower && "perday" !in lower) EngineFailure.RateLimited(
+                    engine, (retryAfter?.toLongOrNull() ?: RETRY_DELAY.find(lower)?.groupValues?.get(1)?.toLongOrNull())?.times(1000) ?: 30_000,
+                )
+                else if ("quota" in lower || "billing" in lower || "insufficient" in lower || "exceeded your current" in lower) EngineFailure.QuotaExceeded(engine)
                 else EngineFailure.RateLimited(engine, (retryAfter?.toLongOrNull()?.times(1000)) ?: 2_000)
                 456 -> EngineFailure.QuotaExceeded(engine) // DeepL: character limit reached
                 // Redirects are not followed (see the class): the address is not the API's own.
@@ -182,6 +186,7 @@ class HttpEngineSupport(
 
         /** What a 403 body says when the key itself is the problem. */
         private val KEY_WORDS = listOf("api key", "api_key", "leaked", "invalid key", "unauthorized", "unauthenticated", "incorrect")
+        private val RETRY_DELAY = Regex("\"retrydelay\"\\s*:\\s*\"(\\d+)")
         private val SECRET_LIKE =Regex("[A-Za-z0-9_\\-]{24,}")
         private const val MAX_MESSAGE = 140
     }
