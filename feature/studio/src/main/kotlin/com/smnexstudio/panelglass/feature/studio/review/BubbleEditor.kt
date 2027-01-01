@@ -65,11 +65,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.smnexstudio.panelglass.core.model.Bubble
+import com.smnexstudio.panelglass.core.model.BubbleStyle
 import com.smnexstudio.panelglass.core.model.Lang
 import com.smnexstudio.panelglass.core.model.RegionKind
 import com.smnexstudio.panelglass.core.ui.Jakarta
 import com.smnexstudio.panelglass.core.ui.Tokens
 import com.smnexstudio.panelglass.core.ui.R as UiR
+import kotlin.math.roundToInt
 
 enum class EditorTab { BUBBLE, PROOFREAD }
 
@@ -246,6 +248,9 @@ internal fun BubbleTab(
     onRetranslate: () -> Unit,
     onToggleIgnored: () -> Unit = {},
     onDelete: () -> Unit = {},
+    /** The bubble's style as shown (a draft wins) and the way to change it: drives the font size slider. */
+    style: BubbleStyle? = null,
+    onStyle: (BubbleStyle) -> Unit = {},
 ) {
     var confirmDelete by remember(bubble?.id) { mutableStateOf(false) }
     if (bubble == null || texts == null) {
@@ -263,6 +268,25 @@ internal fun BubbleTab(
             stringResource(UiR.string.studio_dismissed),
             fontFamily = Jakarta, fontWeight = FontWeight.W700, fontSize = 12.sp, color = Tokens.InkSoft, modifier = Modifier.padding(bottom = 4.dp),
         )
+        // The lettering size of this bubble: a fixed size from the slider, or Auto (fitted to the balloon).
+        if (style != null && bubble.kind != RegionKind.SFX) {
+            val auto = style.sizePx == null
+            // Auto starts the slider at the source glyph size, so the first drag does not jump far from what was drawn.
+            val start = (bubble.region?.fontSizePx ?: 32f).coerceIn(8f, 120f)
+            ValueSlider(
+                stringResource(UiR.string.studio_size), style.sizePx?.let { "${it.roundToInt()} px" } ?: "",
+                style.sizePx ?: start, 8f..120f, onChange = { onStyle(style.copy(sizePx = it)) },
+                trailing = {
+                    Text(
+                        stringResource(UiR.string.studio_size_auto), fontFamily = Jakarta, fontWeight = FontWeight.W700, fontSize = 12.sp,
+                        color = if (auto) Tokens.Card else Tokens.Ink,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (auto) Tokens.Ink else Tokens.Ink.copy(alpha = 0.06f))
+                            .clickable { onStyle(style.copy(sizePx = if (auto) start else null)) }.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                },
+            )
+            Spacer(Modifier.height(6.dp))
+        }
         FieldLabel(src, target = false, label = stringResource(UiR.string.studio_field_source))
         TextBox(texts.source, onSource, strong = false, placeholder = stringResource(UiR.string.studio_not_read))
         Spacer(Modifier.height(10.dp))

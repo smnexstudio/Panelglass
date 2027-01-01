@@ -163,30 +163,48 @@ class ReviewViewModel @Inject constructor(
     val target: StateFlow<Lang> = combine(chapter, manga) { c, m -> c?.language ?: m?.tgtLang ?: Lang.EN }
         .stateIn(viewModelScope, SharingStarted.Eagerly, Lang.EN)
 
-    /** The page's font and the manga's, which a bubble with none of its own follows ([FontChain]). */
-    val inheritedFonts: StateFlow<Pair<String?, String?>> = combine(page, manga) { p, m -> p?.fontId to m?.fontId }
-        .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, null to null)
+    /** The page, chapter and manga font overrides, from most to least specific. */
+    val inheritedFonts: StateFlow<List<String?>> = combine(page, chapter, manga) { p, c, m ->
+        listOf(p?.fontId, c?.fontId, m?.fontId)
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, listOf(null, null, null))
+    /** Studio-wide fallback, independent from the reader's font setting. */
+    val studioDefaultFontId: StateFlow<String?> = settings.settings.map { it.studioDefaultFontId }
+        .distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Sets the font inherited by pages and bubbles in this chapter. */
+    fun setChapterFont(fontId: String?) = viewModelScope.launch {
+        // StateFlow can still hold the pre-undo/redo row until Room emits its next value. Read the row again
+        // inside this coroutine so a quick consecutive change is compared with what is actually stored.
+        val id = chapter.value?.id ?: return@launch
+        val current = repo.getChapter(id) ?: return@launch
+        val was = current.fontId
+        if (was == fontId) return@launch
+        repo.setChapterFont(id, fontId)
+        record(Edit(undo = { repo.setChapterFont(id, was) }, redo = { repo.setChapterFont(id, fontId) }))
+    }
 
     /**
      * Sets the font of every bubble on this page that has none of its own (null: follow the manga's). Bubbles given a
      * font of their own keep it. One undo step.
      */
     fun setPageFont(fontId: String?) = viewModelScope.launch {
-        val p = page.value ?: return@launch
-        val was = p.fontId
+        // A preceding undo/redo writes Room before its Flow re-emits; don't use the potentially stale page snapshot.
+        val id = page.value?.id ?: return@launch
+        val current = repo.getPage(id) ?: return@launch
+        val was = current.fontId
         if (was == fontId) return@launch
-        repo.setPageFont(p.id, fontId)
-        record(Edit(undo = { repo.setPageFont(p.id, was) }, redo = { repo.setPageFont(p.id, fontId) }))
+        repo.setPageFont(id, fontId)
+        record(Edit(undo = { repo.setPageFont(id, was) }, redo = { repo.setPageFont(id, fontId) }))
     }
 
     /** Sets the font every page of this manga follows unless it sets its own (null: the language's default). */
     fun setMangaFont(fontId: String?) = viewModelScope.launch {
-        val m = manga.value ?: return@launch
-        val was = m.fontId
+        val id = manga.value?.id ?: return@launch
+        val current = repo.getManga(id) ?: return@launch
+        val was = current.fontId
         if (was == fontId) return@launch
-        repo.setMangaFont(m.id, fontId)
-        record(Edit(undo = { repo.setMangaFont(m.id, was) }, redo = { repo.setMangaFont(m.id, fontId) }))
+        repo.setMangaFont(id, fontId)
+        record(Edit(undo = { repo.setMangaFont(id, was) }, redo = { repo.setMangaFont(id, fontId) }))
     }
 
     // ---- strokes and undo ----------------------------------------------------------------------
@@ -258,8 +276,8 @@ class ReviewViewModel @Inject constructor(
                 }
             }
             // A bubble with no font of its own is lettered in its page's, else its manga's (FontChain).
-            combine(previewed, cleanTiles, tiles, target, inheritedFonts) { b, c, t, tgt, f ->
-                Render(com.smnexstudio.panelglass.core.model.FontChain.inherit(b, f.first, f.second), c ?: t, tgt)
+            combine(previewed, cleanTiles, tiles, target, combine(inheritedFonts, studioDefaultFontId) { fonts, defaultFont -> fonts to defaultFont }) { b, c, t, tgt, inherited ->
+                Render(com.smnexstudio.panelglass.core.model.FontChain.inherit(b, inherited.first[0], inherited.first[1], inherited.first[2], inherited.second), c ?: t, tgt)
             }
                 .debounce(RENDER_DEBOUNCE_MS)
                 .collect { r -> renderFinal(r) }
