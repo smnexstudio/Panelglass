@@ -15,6 +15,7 @@ import com.smnexstudio.panelglass.core.model.FreeTextMode
 import com.smnexstudio.panelglass.core.model.Lang
 import com.smnexstudio.panelglass.core.model.QwenBackend
 import com.smnexstudio.panelglass.core.model.GpuPrecisionChoice
+import com.smnexstudio.panelglass.core.model.ScanConfirm
 import com.smnexstudio.panelglass.core.model.Settings
 import com.smnexstudio.panelglass.core.model.SfxMode
 import com.smnexstudio.panelglass.core.model.TranslationNotes
@@ -70,6 +71,12 @@ class SettingsRepository @Inject constructor(
         val studioOnlyWhileCharging = booleanPreferencesKey("studioOnlyWhileCharging")
         val studioPauseWhenHot = booleanPreferencesKey("studioPauseWhenHot")
         val studioExportFolder = stringPreferencesKey("studioExportFolder")
+        val scanPagesAtOnce = intPreferencesKey("scanPagesAtOnce")
+        val scanMaxPages = intPreferencesKey("scanMaxPages")
+        val scanConfirm = stringPreferencesKey("scanConfirm")
+        val scanWifiOnly = booleanPreferencesKey("scanWifiOnly")
+        val scanScrollFallback = booleanPreferencesKey("scanScrollFallback")
+        val scanZoomOut = booleanPreferencesKey("scanZoomOut")
         val studioRunChapter = longPreferencesKey("studioRunChapter")
         /** The user's own OpenAI-compatible server for the "Custom AI" engine; an address, not a secret. */
         val customBaseUrl = stringPreferencesKey("customBaseUrl")
@@ -113,6 +120,12 @@ class SettingsRepository @Inject constructor(
             studioPauseWhenHot = p[K.studioPauseWhenHot] ?: d.studioPauseWhenHot,
             studioExportFolder = p[K.studioExportFolder]?.takeIf { it.isNotBlank() },
             downloadWifiOnly = p[K.downloadWifiOnly] ?: d.downloadWifiOnly,
+            scanPagesAtOnce = p[K.scanPagesAtOnce]?.takeIf { it in Settings.SCAN_PAGES_AT_ONCE } ?: d.scanPagesAtOnce,
+            scanMaxPages = p[K.scanMaxPages]?.takeIf { it in Settings.SCAN_MAX_PAGES } ?: d.scanMaxPages,
+            scanConfirm = p[K.scanConfirm]?.let { enumOrNull<ScanConfirm>(it) } ?: d.scanConfirm,
+            scanWifiOnly = p[K.scanWifiOnly] ?: d.scanWifiOnly,
+            scanScrollFallback = p[K.scanScrollFallback] ?: d.scanScrollFallback,
+            scanZoomOut = p[K.scanZoomOut] ?: d.scanZoomOut,
             customBaseUrl = p[K.customBaseUrl] ?: d.customBaseUrl,
             customTimeoutSec = Settings.customTimeoutOf(p[K.customTimeout]),
         )
@@ -209,6 +222,13 @@ class SettingsRepository @Inject constructor(
 
     suspend fun studioExportQuality(): String? = dataStore.data.first()[K.studioExportQuality]
     suspend fun setStudioExportQuality(name: String) { dataStore.edit { it[K.studioExportQuality] = name } }
+
+    suspend fun setScanPagesAtOnce(v: Int) { dataStore.edit { it[K.scanPagesAtOnce] = v } }
+    suspend fun setScanMaxPages(v: Int) { dataStore.edit { it[K.scanMaxPages] = v } }
+    suspend fun setScanConfirm(v: ScanConfirm) { dataStore.edit { it[K.scanConfirm] = v.name } }
+    suspend fun setScanWifiOnly(v: Boolean) { dataStore.edit { it[K.scanWifiOnly] = v } }
+    suspend fun setScanScrollFallback(v: Boolean) { dataStore.edit { it[K.scanScrollFallback] = v } }
+    suspend fun setScanZoomOut(v: Boolean) { dataStore.edit { it[K.scanZoomOut] = v } }
 
     suspend fun setStudioOnlyWhileCharging(v: Boolean) { dataStore.edit { it[K.studioOnlyWhileCharging] = v } }
     suspend fun setStudioPauseWhenHot(v: Boolean) { dataStore.edit { it[K.studioPauseWhenHot] = v } }

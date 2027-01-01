@@ -5,6 +5,9 @@
 //                                        (k: the image's URL, so a patch can stay on its image when the layout moves):
 //                                        where comic pixels are, and which controls float above them (fixed/sticky
 //                                        ones, and drawn elements a reader lays on top of the art)
+//   app → JS : __mt.pageImages()         every image of the page, on screen or not, with the address a lazy one will
+//                                        load, its box in document CSS px and its natural size once loaded
+//   app → JS : __mt.shrink(k, f) / __mt.unshrink()   shows image k at f of its width during a scroll scan
 // Screen translation draws its patches natively over the WebView; nothing is written into the page.
 (function () {
   if (window.__mt) return;
@@ -96,11 +99,77 @@
   }
 
   // Read-only and frozen: a page script cannot replace the bridge or its methods to feed the app its own answers.
+  // The address an image shows or, for a lazy one not loaded yet, the one it will load.
+  function sourceOf(img) {
+    var names = ['data-src', 'data-lazy-src', 'data-original', 'data-url'], u = '';
+    for (var i = 0; i < names.length && !u; i++) u = (img.getAttribute(names[i]) || '').trim();
+    var lazy = !!u || img.loading === 'lazy';
+    if (!u) u = (img.currentSrc || img.src || '').trim();
+    if (!u || u.indexOf('data:') === 0) {
+      var set = (img.getAttribute('data-srcset') || img.getAttribute('srcset') || '').split(',');
+      var last = set[set.length - 1].trim().split(/\s+/)[0];
+      if (last) u = last;
+    }
+    try { u = new URL(u, document.baseURI).href; } catch (e) { u = ''; }
+    return { u: u.length > 2048 || u.indexOf('https://') !== 0 ? '' : u, lazy: lazy };
+  }
+
+  // Images with their page identity: the address, and which occurrence of it this is.
+  function pageList() {
+    var out = [], seen = {}, imgs = document.images;
+    for (var i = 0; i < imgs.length && out.length < 2000; i++) {
+      var s = sourceOf(imgs[i]);
+      if (!s.u) continue;
+      var n = seen[s.u] = (seen[s.u] || 0) + 1;
+      out.push({ el: imgs[i], k: s.u + '#' + n, u: s.u, lazy: s.lazy });
+    }
+    return out;
+  }
+
+  var shrunk = [];
+
   Object.defineProperty(window, '__mt', { writable: false, configurable: false, enumerable: false, value: Object.freeze({
     start: function () {
       if (started) return; started = true;
       hideOverlays();
       watchOverlays();
+    },
+    pageImages: function () {
+      var list = [], x0 = window.scrollX, y0 = window.scrollY, vv = window.visualViewport;
+      try {
+        var groups = [];
+        pageList().forEach(function (p) {
+          var el = p.el, r = el.getBoundingClientRect();
+          var box = el.parentElement && el.parentElement.parentElement;
+          var g = groups.indexOf(box); if (g < 0) g = groups.push(box) - 1;
+          // The natural size only when the picture loaded is the page itself, not a lazy placeholder.
+          var real = el.complete && el.naturalWidth > 0 && el.currentSrc === p.u;
+          list.push({ k: p.k, u: p.u, x: r.left + x0, y: r.top + y0, w: r.width, h: r.height,
+            nw: real ? el.naturalWidth : 0, nh: real ? el.naturalHeight : 0, lazy: p.lazy, g: 'g' + g });
+        });
+      } catch (e) {}
+      return stringify({ images: list, sx: x0, sy: y0,
+        vw: vv ? vv.width : window.innerWidth, vh: vv ? vv.height : window.innerHeight,
+        dh: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0) });
+    },
+    shrink: function (key, factor) {
+      pageList().forEach(function (p) {
+        if (p.k !== key) return;
+        var el = p.el, w = el.getBoundingClientRect().width;
+        shrunk.push({ el: el, style: el.getAttribute('style') });
+        el.style.setProperty('width', Math.round(w * factor) + 'px', 'important');
+        el.style.setProperty('max-width', 'none', 'important');
+        el.style.setProperty('min-width', '0', 'important');
+        el.style.setProperty('height', 'auto', 'important');
+        el.style.setProperty('margin-left', 'auto', 'important');
+        el.style.setProperty('margin-right', 'auto', 'important');
+        el.style.setProperty('display', 'block', 'important');
+      });
+    },
+    unshrink: function () {
+      shrunk.splice(0).reverse().forEach(function (s) {
+        if (s.style === null) s.el.removeAttribute('style'); else s.el.setAttribute('style', s.style);
+      });
     },
     // The parts of the viewport that are page images, and the DOM controls floating over them.
     // Nothing outside an image rect is comic art, and nothing under an overlay rect is either.

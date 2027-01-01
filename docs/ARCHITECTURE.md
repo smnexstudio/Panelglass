@@ -163,7 +163,7 @@ flowchart TD
 | `:core:render` | Inpainting, text erasing, balloon fitting, font typesetting | `TextEraser`, `RegionRenderer`, `PatchEncoder`, `BalloonFit`, `TextFit`, `PageCleaner`, `StudioRenderer`, `SfxRenderer`, `StudioFonts` |
 | `:core:pipeline` | End-to-end translation pipeline, watchdog timers, cache lookups | `TranslationPipeline`, `RegionOfInterest`, `PipelineDump`, `TileDetection` |
 | `:core:ui` | Design system, Compose components, typography, 16 UI translations | `PanelglassTheme`, `Tokens`, `EnginePicker`, `ApiKeyDialog`, `SeriesMemorySheet`, `FontBrowser` |
-| `:feature:browser`| Reader WebView, surface capture, patch overlay, whole-page scanner | `ReaderScreen`, `ReaderViewModel`, `ScreenTranslate`, `ContentChange`, `MangaWebViewClient`, `NewWindows`, `mt.js`, `pt.js` |
+| `:feature:browser`| Reader WebView, surface capture, patch overlay, whole-page translation | `ReaderScreen`, `ReaderViewModel`, `ScreenTranslate`, `WholePageTranslator`, `PageImageFetcher`, `ContentChange`, `MangaWebViewClient`, `NewWindows`, `mt.js`, `pt.js` |
 | `:feature:studio` | Manga chapter import, background translation service, review editor | `StudioTranslator`, `ReviewViewModel`, `StudioImporter`, `StudioExporter`, `StudioRunService`, `PageComposer` |
 | `:feature:library`| Bookmarked sites, history, series overrides | `LibraryScreen`, `HistoryScreen`, `LibraryViewModel` |
 | `:feature:settings`| Engines, model management, translation notes, storage, backup & restore, updates | `SettingsScreen`, `SettingsViewModel` |
@@ -270,7 +270,7 @@ Every pipeline stage is monitored by a **50-second watchdog timer** in the reade
 
 ### Memory Pruning & Budgets
 - **Continuous Reading:** Patches farther than 3 screens away from the viewport are pruned from memory and re-created if scrolled back.
-- **Whole-Page Scan:** Patches are retained under a **96 MB** decoded bitmap memory budget (`PAGE_PATCH_BUDGET_BYTES`). When exceeded, the most distant patches are dropped first.
+- **Translate Whole Page:** Every patch is kept as compressed WEBP bytes; a byte-bounded cache holds decoded bitmaps only for those near the screen.
 - **Memory Pressure Handling (`onTrimMemory`):** From `TRIM_MEMORY_RUNNING_LOW`, idle manga-ocr, LaMa and on-device LLM sessions are released. Once the UI is hidden (`onHidden`) an idle LLM goes at once; one that is mid-translation goes 5 s after its last call (`releaseGraceMs`). All reload lazily on the next call.
 
 ---

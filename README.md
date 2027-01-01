@@ -280,8 +280,8 @@ flowchart TD
 7. **Rendering:** create image patches and anchor them to their comic pages.
 
 Translations stay aligned with the artwork while scrolling or zooming; rotating the device translates the new layout.
-*Translate whole page* runs the same steps at every stop of an automatic scroll, with 30% overlap between screens so
-no bubble is cut in two. Details: [docs/FLOW.md](docs/FLOW.md).
+*Translate whole page* runs the same steps on the page's images themselves, downloaded into memory and translated
+several at once; images that cannot be downloaded are read by scrolling to them. Details: [docs/FLOW.md](docs/FLOW.md).
 
 ## Getting Started
 

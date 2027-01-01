@@ -1,5 +1,7 @@
 package com.smnexstudio.panelglass.feature.settings
 
+import com.smnexstudio.panelglass.core.model.Settings
+import com.smnexstudio.panelglass.core.model.ScanConfirm
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -613,6 +615,43 @@ private fun ReaderPage(vm: SettingsViewModel, sheets: SettingsSheets, onBack: ((
             ValueRow(stringResource(UiR.string.set_page_translate_into), packName(pageTarget), onClick = { sheets.pageTarget = true })
         }
         PageNote(stringResource(UiR.string.set_page_translate_note))
+
+        SectionLabel(stringResource(UiR.string.reader_translate_whole_page))
+        var choosing by remember { mutableStateOf("") }
+        val confirmNames = mapOf(
+            ScanConfirm.ALWAYS to stringResource(UiR.string.set_scan_confirm_always),
+            ScanConfirm.COSTLY to stringResource(UiR.string.set_scan_confirm_costly),
+            ScanConfirm.NEVER to stringResource(UiR.string.set_scan_confirm_never),
+        )
+        val unlimited = stringResource(UiR.string.set_scan_unlimited)
+        val maxName: (Int) -> String = { if (it == 0) unlimited else it.toString() }
+        TokenCard(Modifier.padding(horizontal = 16.dp)) {
+            ValueRow(stringResource(UiR.string.set_scan_at_once), s.scanPagesAtOnce.toString(), onClick = { choosing = "atOnce" })
+            CardDivider()
+            ValueRow(stringResource(UiR.string.set_scan_max), maxName(s.scanMaxPages), onClick = { choosing = "max" })
+            CardDivider()
+            ValueRow(stringResource(UiR.string.set_scan_confirm), confirmNames.getValue(s.scanConfirm), onClick = { choosing = "confirm" })
+            CardDivider()
+            ToggleCardRow(stringResource(UiR.string.set_scan_wifi), s.scanWifiOnly, secondary = stringResource(UiR.string.set_scan_wifi_note)) { vm.setScanWifiOnly(it) }
+            CardDivider()
+            ToggleCardRow(stringResource(UiR.string.set_scan_fallback), s.scanScrollFallback, secondary = stringResource(UiR.string.set_scan_fallback_note)) { vm.setScanScrollFallback(it) }
+            CardDivider()
+            ToggleCardRow(stringResource(UiR.string.set_scan_zoom), s.scanZoomOut, secondary = stringResource(UiR.string.set_scan_zoom_note)) { vm.setScanZoomOut(it) }
+        }
+        when (choosing) {
+            "atOnce" -> ChoiceSheet(
+                stringResource(UiR.string.set_scan_at_once), Settings.SCAN_PAGES_AT_ONCE, s.scanPagesAtOnce, { it.toString() },
+                onPick = { vm.setScanPagesAtOnce(it); choosing = "" }, onDismiss = { choosing = "" },
+            )
+            "max" -> ChoiceSheet(
+                stringResource(UiR.string.set_scan_max), Settings.SCAN_MAX_PAGES, s.scanMaxPages, maxName,
+                onPick = { vm.setScanMaxPages(it); choosing = "" }, onDismiss = { choosing = "" },
+            )
+            "confirm" -> ChoiceSheet(
+                stringResource(UiR.string.set_scan_confirm), ScanConfirm.entries.toList(), s.scanConfirm, { confirmNames.getValue(it) },
+                onPick = { vm.setScanConfirm(it); choosing = "" }, onDismiss = { choosing = "" },
+            )
+        }
 
         SectionLabel(stringResource(UiR.string.section_browsing))
         TokenCard(Modifier.padding(horizontal = 16.dp)) {
